@@ -83,7 +83,7 @@ services:
     networks:
       - sandbox
     healthcheck:
-      test: ["CMD-SHELL", "docker info >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:2375/_ping | grep -q OK"]
       interval: 5s
       timeout: 5s
       retries: 30
