@@ -84,7 +84,8 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
         [projectId],
       );
       if (!workspace.rowCount) throw new Error('PROJECT_WORKSPACE_EMPTY');
-      await pool.query('UPDATE tasks SET progress=20,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);\n      await writeTaskLog(taskId,'info',`İzole sandbox başlatılıyor: ${entrypoint}.`);
+      await pool.query('UPDATE tasks SET progress=20,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+      await writeTaskLog(taskId,'info',`İzole sandbox başlatılıyor: ${entrypoint}.`);
       output = await executeSandbox(runtime, workspace.rows, entrypoint);
       const result = output as { exitCode: number };
       const succeeded = result.exitCode === 0;
