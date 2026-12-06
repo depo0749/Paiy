@@ -86,9 +86,28 @@ authRouter.get('/github/callback',async(req,res)=>{
  const profile=await pr.json() as {id:number;login:string;name?:string|null;avatar_url?:string};
  const emails=await er.json() as Array<{email:string;primary:boolean;verified:boolean}>;
  const email=emails.find(x=>x.primary&&x.verified)?.email;if(!email)throw new Error('Verified primary email required');
- const q=await pool.query(`INSERT INTO users(id,email,display_name,github_id,github_login,avatar_url) VALUES($1,$2,$3,$4,$5,$6)
- ON CONFLICT(github_id) DO UPDATE SET email=EXCLUDED.email,display_name=EXCLUDED.display_name,github_login=EXCLUDED.github_login,avatar_url=EXCLUDED.avatar_url,updated_at=NOW() RETURNING id`,
- [randomUUID(),email.toLowerCase(),profile.name||profile.login,profile.id,profile.login,profile.avatar_url??null]);
- setSession(res,q.rows[0].id);res.redirect(config.FRONTEND_URL);
+ const client=await pool.connect();
+ let userId='';
+ try{
+  await client.query('BEGIN');
+  const emailMatch=await client.query('SELECT id,github_id FROM users WHERE email=$1 FOR UPDATE',[email.toLowerCase()]);
+  if(emailMatch.rowCount){
+   const existing=emailMatch.rows[0];
+   if(existing.github_id!==null&&String(existing.github_id)!==String(profile.id))throw new Error('GITHUB_EMAIL_ALREADY_LINKED_TO_ANOTHER_ACCOUNT');
+   await client.query('UPDATE users SET github_id=$1,github_login=$2,display_name=$3,avatar_url=$4,updated_at=NOW() WHERE id=$5',
+    [profile.id,profile.login,profile.name||profile.login,profile.avatar_url??null,existing.id]);
+   userId=existing.id;
+  }else{
+   const inserted=await client.query(`INSERT INTO users(id,email,display_name,github_id,github_login,avatar_url) VALUES($1,$2,$3,$4,$5,$6)
+    ON CONFLICT(github_id) DO UPDATE SET email=EXCLUDED.email,display_name=EXCLUDED.display_name,github_login=EXCLUDED.github_login,avatar_url=EXCLUDED.avatar_url,updated_at=NOW() RETURNING id`,
+    [randomUUID(),email.toLowerCase(),profile.name||profile.login,profile.id,profile.login,profile.avatar_url??null]);
+   userId=inserted.rows[0].id;
+  }
+  await client.query('COMMIT');
+ }catch(error){
+  await client.query('ROLLBACK').catch(()=>undefined);
+  throw error;
+ }finally{client.release();}
+ setSession(res,userId);res.redirect(config.FRONTEND_URL);
  }catch{res.redirect(config.FRONTEND_URL+'/?auth=github_error');}
 });
