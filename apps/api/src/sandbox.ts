@@ -96,7 +96,7 @@ export async function executeSandbox(
       OpenStdin: false,
       HostConfig: {
         NetworkMode: 'none',
-        ReadonlyRootfs: true,
+        ReadonlyRootfs: false,
         Memory: 256 * 1024 * 1024,
         NanoCpus: 1_000_000_000,
         PidsLimit: 64,
