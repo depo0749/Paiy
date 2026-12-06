@@ -1,41 +1,40 @@
 # DEV PLATFORM
 
-AI destekli, modüler geliştirme çalışma alanı.
+AI destekli, modüler geliştirme çalışma alanı. Platform; ortak proje yönetimi, AI bağlantıları, kalıcı görev kuyruğu ve farklı stüdyo yürütücülerini tek uygulamada birleştirmek üzere geliştiriliyor.
 
-## Stüdyolar
+## Şu anda çalışan parçalar
 
-- IDE Studio: çok dilli kod düzenleme, terminal, çalıştırma ve canlı önizleme.
-- Error Center: hata toplama, açıklama, AI destekli düzeltme ve yeniden test.
-- 3D Studio: Unity sahne ve varlık üretimi, düzenleme ve test.
-- Minecraft Studio: mod, eklenti, datapack, harita ve oyun içi test.
-- Game Studio: 2D/3D oyun üretimi ve playtest.
+- E-posta/parola ile hesap açma ve oturum açma; GitHub OAuth yapılandırılabilir.
+- Kullanıcıya özel proje kayıtları.
+- OpenAI, Anthropic, Google Gemini ve OpenAI uyumlu AI bağlantıları. API anahtarları AES-256-GCM ile şifrelenerek saklanır.
+- Redis + BullMQ tabanlı kalıcı AI görev kuyruğu ve worker.
+- Proje kaynak dosyalarını veritabanına kaydetme ve listeleme.
+- IDE Studio ilk yürütme adaptörü: tek dosyalık JavaScript (Node.js 22) ve Python 3.12 çalıştırma.
+- Web uygulamasından kodu kuyruğa gönderme, görev durumunu izleme ve çıktıyı görüntüleme.
+- Docker Compose yapılandırma kontrolü ve frontend/API TypeScript derlemesi CI içinde doğrulanır.
 
-## Mimari
+## IDE sandbox modeli
 
-- React + TypeScript web istemcisi.
-- Express + TypeScript API.
-- PostgreSQL ile kalıcı proje ve görev kayıtları.
-- Redis + BullMQ ile kalıcı arka plan görev kuyruğu.
-- Ayrı worker süreci; retry/backoff ve stalled-job kurtarma.
-- Docker Compose ile yerel PostgreSQL, Redis, API ve worker kurulumu.
+Her kod çalıştırma işi yeni ve kısa ömürlü konteynerde yürütülür. Varsayılan kısıtlar: 20 saniye, 256 MiB bellek, yaklaşık 1 CPU, 64 süreç; salt okunur kök dosya sistemi, küçük /tmp, tüm Linux capability'lerinin bırakılması, no-new-privileges ve ağ erişiminin kapalı olması. Kullanıcı koduna host dosya sistemi mount edilmez ve Docker yönetim API'si proje konteynerlerine verilmez.
 
-## Yerel backend kurulumu
+Worker, Docker yönetim API'sine yalnızca Compose içindeki ayrı sandbox ağından erişir. Compose geliştirme ortamı Docker'ın rootless DinD imajını kullanır; bu yaklaşım dış konteynerde privileged gerektirdiğinden üretim ortamında sandbox engine'i ayrı ve ayrılmış bir VM/host üzerinde çalıştırın. Rootless modda konteyner başına CPU/bellek kotalarının fiilen uygulanması host cgroup v2/systemd yapılandırmasına bağlıdır; dağıtım öncesi doğrulanmalıdır.
 
-1. `.env.example` dosyasını `.env` olarak kopyala ve güçlü bir `API_TOKEN` ile PostgreSQL parolasını değiştir.
-2. `docker compose up --build` komutunu çalıştır.
-3. API sağlık kontrolü: `http://localhost:4000/health`.
-4. Ayrıntılı uç noktalar ve istek örnekleri için [apps/api/README.md](apps/api/README.md) dosyasına bak.
+## Yerel kurulum
 
-API uçları `/api/*` altında Bearer token ister. Bu token yalnızca ilk geliştirme aşaması içindir; çok kullanıcılı üretim kimlik doğrulaması değildir.
+1. .env.example dosyasını .env olarak kopyalayın.
+2. JWT_SECRET, ENCRYPTION_KEY ve POSTGRES_PASSWORD alanlarını kendinize ait güçlü değerlerle değiştirin. ENCRYPTION_KEY değerini güvenli biçimde yedekleyin.
+3. docker compose up --build ile PostgreSQL, Redis, API, worker ve rootless sandbox engine servislerini başlatın.
+4. Web arayüzü için proje kökünde npm install && npm run dev çalıştırın. Varsayılan API adresi http://localhost:4000, web geliştirme adresi http://localhost:5173 şeklindedir.
+5. API sağlık kontrolü: http://localhost:4000/health.
 
-## Geliştirme durumu
+Mevcut (önceden oluşturulmuş) veritabanlarında aşağıdaki migration dosyalarını sırasıyla bir kez uygulayın: 002_users_and_project_ownership.sql, 003_ai_connections.sql, 004_project_files.sql. Yeni veritabanlarında başlangıç şeması tabloları oluşturur.
 
-**Uygulanan temel:** web arayüz iskeleti, API sağlık kontrolü, proje kayıt uçları, PostgreSQL şeması, Redis/BullMQ görev kuyruğu, worker yaşam döngüsü ve Docker Compose.
+Ayrıntılı API uç noktaları, örnek istekler ve güvenlik notları için apps/api/README.md dosyasına bakın.
 
-**Henüz uygulanmayanlar:** GitHub OAuth ve yerel kullanıcı hesapları, çok kiracılı kullanıcı/yetki modeli, AI sağlayıcı bağlantıları ve şifreli secret yönetimi, gerçek AI ajan orkestrasyonu, güvenli izole kod çalıştırma, IDE terminali/debugger, Error Center düzeltme akışı, Unity/Minecraft/Game motor yürütücüleri, uzak GPU worker'ları ve web arayüzünün API'ye bağlanması.
+## Henüz tamamlanmayan kapsam
 
-Worker, yürütücüsü henüz eklenmemiş görevleri `blocked` durumuna alır; çalıştırılmamış işi başarılı göstermez.
+Bu sürüm tam kapsamlı Code-OSS/VS Code IDE değildir. Monaco/Code-OSS editör, çok dosyalı build/toolchain adaptörleri, etkileşimli terminal, debugger, Git arayüzü ve canlı web önizleme sonraki IDE katmanlarıdır. Error Center'ın AI düzeltme/diff/onay akışı, Unity tabanlı 3D Studio, Minecraft gerçek oyun test sunucusu ve Game Studio yürütücüleri de henüz uygulanmadı. Şu anda gerçek kod çalıştırma Node.js ve Python tek dosya örnekleriyle sınırlıdır.
 
-## Güvenlik notu
+## Üretim güvenliği
 
-Bu yerel geliştirme altyapısını internete açık üretim ortamına doğrudan dağıtma. OAuth, kullanıcı bazlı erişim denetimi, rate limit, şifreli secret store, izole sandbox, kaynak kotaları, ağ çıkış kısıtları, denetim kayıtları ve yedekleme tamamlanmalıdır.
+Bu geliştirme kurulumunu internete açık ortama doğrudan dağıtmayın. Üretim öncesinde ayrılmış sandbox host/VM, cgroup doğrulaması, kullanıcı başına kota ve hız sınırlaması, audit log, yedekleme, TLS, CSRF koruması, secret management, ağ çıkış politikası ve daha güçlü sandbox (ör. gVisor/Firecracker) gerekir.
