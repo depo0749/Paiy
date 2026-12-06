@@ -1,7 +1,8 @@
 import { Worker, type Job } from 'bullmq';
 import { connection } from './queue.js';
 import { pool } from './db.js';
-import { executeAIWorkflow, type AIMessage, type AIWorkflowMode } from './ai.js';
+import { executeAIWorkflow, type AIMessage } from './ai.js';
+import type { AIWorkflowMode } from './ai-workflow-policy.js';
 import { executeSandbox } from './sandbox.js';
 
 type TaskData = { taskId: string; projectId: string; payload: Record<string, unknown> };
