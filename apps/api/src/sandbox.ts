@@ -23,10 +23,16 @@ const outputLimit = 64 * 1024;
 const workspaceLimit = 5 * 1024 * 1024;
 
 async function request(path: string, init: RequestInit = {}, timeoutMs = 30_000): Promise<Response> {
-  const response = await fetch(engine + apiPrefix + path, {
-    ...init,
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  let response: Response;
+  try {
+    response = await fetch(engine + apiPrefix + path, {
+      ...init,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`SANDBOX_REQUEST_FAILED ${init.method ?? 'GET'} ${path}: ${detail}`);
+  }
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 1000);
     throw new Error(`SANDBOX_ENGINE_${response.status}: ${detail}`);
