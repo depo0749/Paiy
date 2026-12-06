@@ -127,9 +127,16 @@ export async function executeSandbox(
     await request('/containers/' + Id + '/start', { method: 'POST' }, 10_000);
     await request('/containers/' + Id + '/archive?path=%2Fworkspace', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/x-tar' },
-      body: new Uint8Array(archive),
+      headers: { 'Content-Type': 'application/x-tar', 'Content-Length': String(archive.byteLength) },
+      body: archive,
     }, 30_000);
+    // Confirm the main program and final archive marker are visible in the
+    // mounted workspace before allowing the waiting process to continue.
+    for (const path of [safeEntrypoint, readyMarker]) {
+      await request('/containers/' + Id + '/archive?path=' + encodeURIComponent('/workspace/' + path), {
+        method: 'HEAD',
+      }, 10_000);
+    }
     let waitResponse: Response;
     try {
       waitResponse = await request('/containers/' + Id + '/wait?condition=not-running', { method: 'POST' }, 30_000);
