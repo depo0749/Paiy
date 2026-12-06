@@ -60,6 +60,8 @@ authRouter.get('/github/callback',async(req,res)=>{
    const tr=await fetch('https://github.com/login/oauth/access_token',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({client_id:config.GITHUB_CLIENT_ID,client_secret:config.GITHUB_CLIENT_SECRET,code,redirect_uri:config.GITHUB_CALLBACK_URL}),signal:AbortSignal.timeout(30000),redirect:'error'});
    const td=await tr.json() as {access_token?:string;scope?:string};
    if(!tr.ok||!td.access_token)throw new Error('GITHUB_CONNECT_TOKEN_EXCHANGE_FAILED');
+   const grantedScopes=(td.scope||'').split(/[\s,]+/).filter(Boolean);
+   if(!grantedScopes.includes('repo'))throw new Error('GITHUB_REPO_SCOPE_NOT_GRANTED');
    const profileResponse=await fetch('https://api.github.com/user',{headers:{Authorization:'Bearer '+td.access_token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},signal:AbortSignal.timeout(30000),redirect:'error'});
    if(!profileResponse.ok)throw new Error('GITHUB_CONNECT_PROFILE_FAILED');
    const profile=await profileResponse.json() as {id:number;login:string;avatar_url?:string};
