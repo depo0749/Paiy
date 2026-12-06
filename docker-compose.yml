@@ -76,8 +76,8 @@ services:
     cpus: 3.0
     pids_limit: 1024
     environment:
-      DOCKERD_ROOTLESS_ROOTLESSKIT_FLAGS: "-p 0.0.0.0:2375:2375/tcp"
-    command: ["dockerd", "-H", "tcp://0.0.0.0:2375"]
+      DOCKER_TLS_CERTDIR: ""
+    command: ["-H", "tcp://0.0.0.0:2375"]
     volumes:
       - sandbox_data:/home/rootless/.local/share/docker
     networks:
