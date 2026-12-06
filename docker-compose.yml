@@ -28,12 +28,11 @@ services:
     restart: unless-stopped
 
   api:
-    image: node:26-alpine
-    working_dir: /workspace/apps/api
-    command: sh -c "npm install && npm run dev"
-    volumes:
-      - .:/workspace
-      - api_node_modules:/workspace/apps/api/node_modules
+    image: paiy-api:local
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ["node", "dist/server.js"]
     env_file: .env
     environment:
       DATABASE_URL: postgres://devplatform:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/devplatform
@@ -48,12 +47,11 @@ services:
     restart: unless-stopped
 
   worker:
-    image: node:26-alpine
-    working_dir: /workspace/apps/api
-    command: sh -c "npm install && npm run worker"
-    volumes:
-      - .:/workspace
-      - worker_node_modules:/workspace/apps/api/node_modules
+    image: paiy-api:local
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ["node", "dist/worker.js"]
     env_file: .env
     environment:
       DATABASE_URL: postgres://devplatform:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/devplatform
@@ -96,8 +94,6 @@ volumes:
   postgres_data:
   redis_data:
   sandbox_data:
-  api_node_modules:
-  worker_node_modules:
 
 networks:
   sandbox-control:
