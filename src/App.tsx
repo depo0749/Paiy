@@ -71,7 +71,7 @@ function Dashboard() {
   const connectGithub=()=>{window.location.assign(API+'/api/github/connect');};
   const disconnectGithub=async(id:string)=>{
     if(!window.confirm('Bu GitHub hesabının depo erişimi kaldırılsın mı?'))return;
-    try{const r=await fetch(API+'/api/github/accounts/'+id,{method:'DELETE',credentials:'include'});if(!r.ok)throw new Error('GitHub hesabı kaldırılamadı.');setGithubAccounts(items=>items.filter(x=>x.id!==id));if(githubAccountId===id){setGithubAccountId(githubAccounts.find(x=>x.id!==id)?.id||'');}setNotice('GitHub hesabı bağlantısı kaldırıldı.');}
+    try{const r=await fetch(API+'/api/github/accounts/'+id,{method:'DELETE',credentials:'include'});const d=await r.json();if(!r.ok)throw new Error(d.error||'GitHub hesabı kaldırılamadı.');setGithubAccounts(items=>items.filter(x=>x.id!==id));if(githubAccountId===id){setGithubAccountId(githubAccounts.find(x=>x.id!==id)?.id||'');}setNotice(d.remoteRevoked?'GitHub hesabı yerel bağlantıdan kaldırıldı ve OAuth izni iptal edildi.':'Yerel bağlantı kaldırıldı. GitHub tarafındaki izin otomatik iptal edilemedi; GitHub Settings → Applications bölümünden erişimi kaldır.');}
     catch(e){setNotice(e instanceof Error?e.message:'GitHub hesabı kaldırılamadı.');}
   };
   const importGithubRepo=async(repo:GithubRepo)=>{
