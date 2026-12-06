@@ -17,7 +17,14 @@ All other /api routes require a session. Project listing/creation and task acces
 - POST /api/projects: { "name": "My project", "description": "" }
 - POST /api/tasks: { "projectId": "<uuid>", "kind": "build", "payload": {} }
 - GET /api/tasks/:id
-The Redis/BullMQ worker retains retries and stalled-job recovery. Until studio executors are implemented, it marks tasks blocked with EXECUTOR_NOT_CONFIGURED. This is an initial auth foundation, not production-ready: add rate limiting, email verification/password reset, CSRF controls, audit logging and managed secrets before public launch.
+The Redis/BullMQ worker retains retries and stalled-job recovery. AI tasks use the selected owner's encrypted provider connection. Build/test tasks execute JavaScript (Node 22) or Python 3.12 in short-lived isolated containers.
+- GET /api/projects/:id/files: list the owner's project source files.
+- PUT /api/projects/:id/files: { "path": "main.js", "content": "console.log('hello')" } (300 files / 5 MB per project; individual file limit 200 KB).
+- POST /api/tasks build/test: { "projectId": "<uuid>", "kind": "build", "payload": { "runtime": "node|python", "code": "..." } } (32 KB code limit).
+- GET /api/tasks: account-scoped task history including execution result and logs.
+Code execution is time-limited to 20 seconds, with 256 MiB memory, one CPU, 64 processes, read-only root filesystem, a small temporary filesystem, dropped Linux capabilities, no-new-privileges and no network. Each execution gets a fresh container with no host mounts; project code cannot access the Docker API. The worker talks only to a private rootless Docker-in-Docker engine on an internal Compose network. Docker documents rootless mode as running both daemon and containers inside a user namespace; its rootless-in-Docker pattern still requires a privileged outer container, so deploy the sandbox engine on a dedicated host/VM and limit that host's resources for production. See https://docs.docker.com/engine/security/rootless/ and https://docs.docker.com/engine/security/rootless/tips/.
+
+For an existing database, also apply `infra/postgres/migrations/004_project_files.sql`. Fresh databases create the table from the init schema. This first execution adapter supports one-file Node/Python snippets; it is not yet a full multi-language toolchain, interactive terminal, debugger, Git workspace or web preview. This is not production-ready: add per-user rate limits/quotas, audit logs, output streaming, stronger sandboxing (e.g. gVisor/Firecracker), secret management and operational monitoring before public launch.
 
 ## AI provider connections
 Set `ENCRYPTION_KEY` in the root `.env` to a unique random value of at least 32 characters. It is used as the root key for AES-256-GCM encryption of provider API keys. Back it up securely; losing it makes stored credentials unreadable.
