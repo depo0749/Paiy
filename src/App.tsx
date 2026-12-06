@@ -70,7 +70,7 @@ function Dashboard() {
     try{
       const saved=await fetch(API+'/api/projects/'+ideProjectId+'/files',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:idePath,content:ideCode})});
       const sd=await saved.json();if(!saved.ok)throw new Error(sd.error||'Kaynak dosya kaydedilemedi.');
-      const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:ideProjectId,kind:'build',payload:{runtime:ideRuntime,code:ideCode}})});
+      const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:ideProjectId,kind:'build',payload:{runtime:ideRuntime,entrypoint:idePath}})});
       const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Çalıştırma görevi oluşturulamadı.');
       const project=projects.find(p=>p.id===ideProjectId);
       setIdeTaskId(d.task.id);setIdeFiles(files=>files.includes(idePath)?files:[...files,idePath].sort());
