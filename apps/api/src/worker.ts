@@ -78,7 +78,8 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
         throw new Error('CODE_TASK_REQUIRES_NODE_OR_PYTHON_RUNTIME');
       }
       await pool.query('UPDATE tasks SET progress=5,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
-      await writeTaskLog(taskId,'info',`Proje çalışma alanı ${runtime} yürütücüsü için hazırlanıyor.`);\n      const workspace = await pool.query(
+      await writeTaskLog(taskId,'info',`Proje çalışma alanı ${runtime} yürütücüsü için hazırlanıyor.`);
+      const workspace = await pool.query(
         'SELECT path,content FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 300',
         [projectId],
       );
