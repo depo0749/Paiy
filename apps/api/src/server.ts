@@ -15,6 +15,13 @@ app.use('/api/ai',aiRouter);
 app.use('/api/github',githubRouter);
 const projectSchema=z.object({name:z.string().trim().min(1).max(120),description:z.string().trim().max(2000).default(''),repositoryUrl:z.string().url().optional()});
 app.get('/api/projects',async(_req,res,next)=>{try{const q=await pool.query('SELECT id,name,description,repository_url AS "repositoryUrl",github_account_id AS "githubAccountId",github_owner AS "githubOwner",github_repo AS "githubRepo",github_branch AS "githubBranch",github_commit_sha AS "githubCommitSha",created_at AS "createdAt",updated_at AS "updatedAt" FROM projects WHERE owner_id=$1 ORDER BY updated_at DESC',[res.locals.userId]);res.json({projects:q.rows});}catch(e){next(e);}});
+app.delete('/api/projects/:id',async(req,res,next)=>{
+ try{
+  const q=await pool.query('DELETE FROM projects WHERE id=$1 AND owner_id=$2 RETURNING id',[req.params.id,res.locals.userId]);
+  if(!q.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  res.status(204).end();
+ }catch(e){next(e);}
+});
 app.post('/api/projects',async(req,res,next)=>{const p=projectSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:'VALIDATION_ERROR',details:p.error.flatten()});return;}try{const {name,description,repositoryUrl}=p.data;const q=await pool.query('INSERT INTO projects(id,owner_id,name,description,repository_url) VALUES($1,$2,$3,$4,$5) RETURNING id,name,description,repository_url AS "repositoryUrl",created_at AS "createdAt"',[randomUUID(),res.locals.userId,name,description,repositoryUrl??null]);res.status(201).json({project:q.rows[0]});}catch(e){next(e);}});
 const fileInput=z.object({path:z.string().trim().min(1).max(240),content:z.string().max(200000)});
 const restoreFileInput=z.object({path:z.string().trim().min(1).max(240),revision:z.number().int().positive()});
