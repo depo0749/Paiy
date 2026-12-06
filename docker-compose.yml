@@ -28,7 +28,7 @@ services:
     restart: unless-stopped
 
   api:
-    image: node:20-alpine
+    image: node:26-alpine
     working_dir: /workspace/apps/api
     command: sh -c "npm install && npm run dev"
     volumes:
@@ -47,7 +47,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: node:20-alpine
+    image: node:26-alpine
     working_dir: /workspace/apps/api
     command: sh -c "npm install && npm run worker"
     volumes:
