@@ -11,7 +11,7 @@ type AIConnection={id:string;provider:string;label:string;model:string};
 type AIWorkflowMode='single'|'parallel'|'compare'|'team';
 type GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};
 type GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
-type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;[key:string]:unknown}};
+type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;progress?:number;heartbeatAt?:string|null;startedAt?:string|null;finishedAt?:string|null;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;[key:string]:unknown}};
 type AIProposal={id:string;projectId:string;taskId?:string;status:'pending'|'approved'|'rejected'|'stale';summary:string;changes:{path:string;before:string;after:string}[];createdAt:string};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları';
@@ -42,7 +42,7 @@ function Dashboard() {
   const [aiBusy,setAiBusy]=useState(false);
   const [errorProposals,setErrorProposals]=useState<AIProposal[]>([]);
   const [proposalBusy,setProposalBusy]=useState(false);
-  const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);
+  const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);\n  const [taskLogs,setTaskLogs]=useState<Record<string,{id:string;level:string;message:string;createdAt:string}[]>>({});
   const [queueBusy,setQueueBusy]=useState(false);
   const [ideProjectId,setIdeProjectId]=useState('');
   const [ideRuntime,setIdeRuntime]=useState<'node'|'python'>('node');
@@ -167,6 +167,12 @@ function Dashboard() {
     setNotice('Hata incelemesi tamamlandı. AI raporları sağdaki sohbet paneline eklendi; kaynak dosyalara otomatik müdahale edilmedi.');
     setAiBusy(false);
   };
+  const loadTaskLogs=async(taskId:string)=>{
+    try{
+      const r=await fetch(API+'/api/tasks/'+taskId+'/logs',{credentials:'include'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Görev logları alınamadı.');
+      setTaskLogs(current=>({...current,[taskId]:d.logs||[]}));
+    }catch(e){setNotice(e instanceof Error?e.message:'Görev logları alınamadı.');}
+  };
   const createErrorProposal=async(task:CloudTask)=>{
     if(proposalBusy)return;
     if(!aiConnections.length){setNotice('Kod düzeltme önerisi için önce bir AI bağlantısı eklemelisin.');return;}
@@ -288,7 +294,7 @@ function Dashboard() {
         </section>
         <div className="bottom-grid">
           <section className="panel"><div className="panel-heading"><div><h3>Projelerim</h3><p>Hesabına bağlı sunucu kayıtları.</p></div><button className="subtle-button" onClick={createProject}>Yeni proje</button></div>{projectError&&<div className="project-error">{projectError}</div>}{projects.length===0?<div className="empty"><span className="empty-icon"><FolderGit2 size={22}/></span><b>Henüz proje yok</b><p>İlk projen sunucuya kaydedilecek.</p><button className="secondary-button" onClick={createProject} disabled={projectBusy}><Plus size={15}/> Proje oluştur</button></div>:<div className="project-list">{projects.slice(0,6).map(p=><div className="project-entry" key={p.id}><span className="empty-icon"><FolderGit2 size={18}/></span><div><b>{p.name}</b><small>{p.githubOwner&&p.githubRepo?p.githubOwner+'/'+p.githubRepo:p.description||'Açıklama eklenmemiş'}</small></div><time>{new Date(p.createdAt).toLocaleDateString('tr-TR')}</time>{p.githubAccountId&&<button className="secondary-button project-push-button" disabled={githubBusy} onClick={()=>pushGithubProject(p)}>GitHub'a gönder</button>}</div>)}</div>}</section>
-          <section className="panel"><div className="panel-heading"><div><h3>Bulut görevleri</h3><p>Bilgisayarından bağımsız çalışan işler.</p></div><Cpu size={18} className="panel-accent"/></div>{cloudTasks.length===0?<div className="infra-hint"><Zap size={14}/> Henüz arka plan görevi yok.</div>:cloudTasks.slice(0,6).map(t=><div className="task-row" key={t.id}><span className={'task-dot '+(t.status==='completed'?'':'pending')}/><span>{t.projectName} · {t.kind}</span><small>{t.status}</small>{t.result&&<details className="task-result"><summary>Sonucu aç</summary><pre>{JSON.stringify(t.result,null,2)}</pre></details>}</div>)}</section>
+          <section className="panel"><div className="panel-heading"><div><h3>Bulut görevleri</h3><p>Bilgisayarından bağımsız çalışan işler.</p></div><Cpu size={18} className="panel-accent"/></div>{cloudTasks.length===0?<div className="infra-hint"><Zap size={14}/> Henüz arka plan görevi yok.</div>:cloudTasks.slice(0,6).map(t=><div className="task-row" key={t.id}><span className={'task-dot '+(t.status==='completed'?'':'pending')}/><span>{t.projectName} · {t.kind}</span><small>{t.status} · %{t.progress??0}</small>{(t.status==='running'||t.status==='queued')&&<div className="task-progress"><span style={{width:Math.max(0,Math.min(100,t.progress??0))+'%'}}/></div>}<div className="task-row-actions"><details className="task-result"><summary>Loglar ({taskLogs[t.id]?.length??'?'})</summary><button className="secondary-button task-log-load" onClick={()=>loadTaskLogs(t.id)}>Logları yenile</button><pre>{(taskLogs[t.id]||[]).map(log=>'['+new Date(log.createdAt).toLocaleTimeString('tr-TR')+'] '+log.level.toUpperCase()+' '+log.message).join('\\n')||'Henüz log yok veya yüklenmedi.'}</pre></details>{t.result&&<details className="task-result"><summary>Sonucu aç</summary><pre>{JSON.stringify(t.result,null,2)}</pre></details>}</div></div>)}</section>
         </div>
         <footer>DEV PLATFORM <span>·</span> İlk geliştirme sürümü <span>·</span> <a href="https://github.com/depo0749/Paiy" target="_blank" rel="noreferrer">Kaynak kod</a></footer>
       </div>
