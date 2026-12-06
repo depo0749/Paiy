@@ -192,6 +192,39 @@ app.post('/api/tasks',async(req,res,next)=>{const p=taskSchema.safeParse(req.bod
  payload.connectionIds=ids;payload.mode=mode;payload.messages=messages.data;delete payload.connectionId;
 }
 if(kind==='build'||kind==='test'){const runtime=payload.runtime;const entrypoint=typeof payload.entrypoint==='string'?payload.entrypoint:(runtime==='python'?'main.py':'main.js');const safeEntrypoint=normalizeProjectPath(entrypoint);const ext=runtime==='node'?/\\.(js|cjs|mjs)$/.test(safeEntrypoint||''):runtime==='python'?/\\.py$/.test(safeEntrypoint||''):false;if(!ext){res.status(400).json({error:'INVALID_CODE_TASK',message:'Node için .js/.cjs/.mjs, Python için .py giriş dosyası seçmelisin.'});return;}payload.entrypoint=safeEntrypoint;}try{const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[projectId,res.locals.userId]);if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}if(kind==='ai'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind='ai' AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=3){res.status(429).json({error:'AI_TASK_CONCURRENCY_LIMIT',message:'Aynı anda en fazla üç arka plan AI görevi çalıştırabilirsin.'});return;}if(quota.rows[0].recent>=60){res.status(429).json({error:'AI_TASK_HOURLY_LIMIT',message:'Saatlik AI görev sınırına ulaşıldı.'});return;}}if(kind==='build'||kind==='test'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind IN ('build','test') AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=2){res.status(429).json({error:'CODE_RUN_CONCURRENCY_LIMIT',message:'Aynı hesapta en fazla iki kod çalıştırma görevi aynı anda bekleyebilir veya çalışabilir.'});return;}if(quota.rows[0].recent>=30){res.status(429).json({error:'CODE_RUN_HOURLY_LIMIT',message:'Saatlik kod çalıştırma sınırına ulaşıldı.'});return;}}const id=randomUUID();await pool.query('INSERT INTO tasks(id,project_id,kind,status,payload) VALUES($1,$2,$3,$4,$5)',[id,projectId,kind,'queued',JSON.stringify(payload)]);try{await taskQueue.add(kind,{taskId:id,projectId,payload},{jobId:id,attempts:kind==='ai'?1:3,backoff:{type:'exponential',delay:2000}});}catch(e){await pool.query("UPDATE tasks SET status='queue_error',error='Queue submission failed',updated_at=NOW() WHERE id=$1",[id]);throw e;}res.status(202).json({task:{id,projectId,kind,status:'queued'}});}catch(e){next(e);}});
+app.post('/api/tasks/:id/retry',async(req,res,next)=>{
+ const client=await pool.connect();
+ let queued:{id:string;projectId:string;kind:string;payload:Record<string,unknown>}|null=null;
+ try{
+  await client.query('BEGIN');
+  const found=await client.query(
+   'SELECT t.id,t.project_id AS "projectId",t.kind,t.payload,t.status,t.checkpoint FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=$1 AND p.owner_id=$2 FOR UPDATE OF t',
+   [req.params.id,res.locals.userId],
+  );
+  if(!found.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'TASK_NOT_FOUND'});return;}
+  const task=found.rows[0];
+  if(!['failed','queue_error'].includes(task.status)){await client.query('ROLLBACK');res.status(409).json({error:'TASK_NOT_RETRYABLE',message:'Yalnızca başarısız veya kuyruğa alınamamış görevler yeniden başlatılabilir.'});return;}
+  await client.query(
+   "UPDATE tasks SET status='queued',error=NULL,progress=LEAST(90,jsonb_object_length(COALESCE(checkpoint,'{}'::jsonb))*5),heartbeat_at=NULL,finished_at=NULL,updated_at=NOW() WHERE id=$1",
+   [task.id],
+  );
+  await client.query('INSERT INTO task_logs(id,task_id,level,message) VALUES($1,$2,$3,$4)',[randomUUID(),task.id,'info','Kullanıcı görevi yeniden kuyruğa aldı; kayıtlı AI checkpoint adımları korunuyor.']);
+  await client.query('COMMIT');
+  queued={id:task.id,projectId:task.projectId,kind:task.kind,payload:task.payload};
+ }catch(e){
+  await client.query('ROLLBACK').catch(()=>undefined);
+  next(e);return;
+ }finally{client.release();}
+ if(!queued)return;
+ try{
+  await taskQueue.add(queued.kind,{taskId:queued.id,projectId:queued.projectId,payload:queued.payload},{jobId:randomUUID(),attempts:queued.kind==='ai'?1:3,backoff:{type:'exponential',delay:2000}});
+  res.status(202).json({task:{id:queued.id,projectId:queued.projectId,kind:queued.kind,status:'queued'}});
+ }catch(e){
+  await pool.query("UPDATE tasks SET status='queue_error',error='Queue retry submission failed',updated_at=NOW() WHERE id=$1",[queued.id]);
+  await pool.query('INSERT INTO task_logs(id,task_id,level,message) VALUES($1,$2,$3,$4)',[randomUUID(),queued.id,'error','Görev tekrar Redis kuyruğuna eklenemedi.']).catch(()=>undefined);
+  next(e);
+ }
+});
 app.get('/api/tasks',async(req,res,next)=>{try{const q=await pool.query('SELECT t.id,t.project_id AS "projectId",p.name AS "projectName",t.kind,t.status,t.progress,t.heartbeat_at AS "heartbeatAt",t.started_at AS "startedAt",t.finished_at AS "finishedAt",t.result,t.error,t.attempts,t.created_at AS "createdAt",t.updated_at AS "updatedAt" FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 ORDER BY t.created_at DESC LIMIT 100',[res.locals.userId]);res.json({tasks:q.rows});}catch(e){next(e);}});
 app.get('/api/tasks/:id',async(req,res,next)=>{try{const q=await pool.query('SELECT t.id,t.project_id AS "projectId",t.kind,t.status,t.progress,t.heartbeat_at AS "heartbeatAt",t.started_at AS "startedAt",t.finished_at AS "finishedAt",t.payload,t.result,t.error,t.created_at AS "createdAt",t.updated_at AS "updatedAt" FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=$1 AND p.owner_id=$2',[req.params.id,res.locals.userId]);if(!q.rowCount){res.status(404).json({error:'TASK_NOT_FOUND'});return;}res.json({task:q.rows[0]});}catch(e){next(e);}});
 app.get('/api/tasks/:id/logs',async(req,res,next)=>{try{
