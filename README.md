@@ -4,7 +4,7 @@ AI destekli modüler geliştirme platformu. Ortak hesap, proje, AI bağlantılar
 
 ## Çalışan çekirdek
 
-- E-posta/parola hesabı ve GitHub OAuth ile oturum açma.
+- E-posta/parola hesabı ve GitHub OAuth ile oturum açma.\n- Ayrı `repo` kapsamlı GitHub bağlantısı; birden fazla GitHub hesabını bağlama, repo listeleme, metin dosyalarını projeye import etme ve commit push etme.
 - Hesap kapsamlı proje kayıtları ve proje kaynak dosyaları.
 - OpenAI, Anthropic, Google Gemini ve OpenAI uyumlu sağlayıcı bağlantıları; API anahtarları AES-256-GCM ile şifrelenir.
 - Redis + BullMQ görev kuyruğu, ayrı worker süreci, retry ve stalled-job kurtarma.
@@ -28,11 +28,11 @@ Sandbox ağı kapalı olduğundan npm/pip paket indirme şu an yapılmaz. Node/P
 4. Web için proje kökünde `npm install && npm run dev` çalıştırın. Varsayılan adresler web `http://localhost:5173`, API `http://localhost:4000`.
 5. API sağlık kontrolü: `http://localhost:4000/health`.
 
-Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `002_users_and_project_ownership.sql`, `003_ai_connections.sql`, `004_project_files.sql`, `005_project_file_versions.sql`. Yeni veritabanlarında başlangıç şeması güncel tabloları oluşturur.
+Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `002_users_and_project_ownership.sql`, `003_ai_connections.sql`, `004_project_files.sql`, `005_project_file_versions.sql`, `006_github_repo_connections.sql`. Yeni veritabanlarında başlangıç şeması güncel tabloları oluşturur.
 
 ## Henüz tamamlanmayan şartname kapsamı
 
-- GitHub depo bağlantısı, repo listeleme/clone/push ve branch/commit işlemleri (GitHub ile oturum açma mevcut, repo erişimi ayrı akışta eklenecek).
+- GitHub tarafında branch seçimi, tam Git clone/pull, merge/rebase, silinen dosyaları uzak depoyla senkronize etme, PR oluşturma ve conflict çözümü. Mevcut import metin dosyalarıyla sınırlıdır; push yalnızca proje dosyalarını yeni commit olarak ekler/günceller.
 - Code-OSS/Monaco editörü, LSP, çoklu sekme, gerçek terminal, debugger, Git arayüzü ve web canlı önizleme.
 - Çoklu AI görev orkestrasyonu (ortak ekip/bağımsız/paralel-karşılaştırmalı modlar), branch/worktree çatışma çözümü ve onaylı diff birleştirme.
 - Error Center için ayrı branch üzerinde AI düzeltmesi, diff onayı, yeniden test ve audit trail.
