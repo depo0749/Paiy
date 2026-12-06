@@ -198,14 +198,14 @@ app.post('/api/tasks/:id/retry',async(req,res,next)=>{
  try{
   await client.query('BEGIN');
   const found=await client.query(
-   'SELECT t.id,t.project_id AS "projectId",t.kind,t.payload,t.status,t.checkpoint FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=$1 AND p.owner_id=$2 FOR UPDATE OF t',
+   'SELECT t.id,t.project_id AS "projectId",t.kind,t.payload,t.status,t.checkpoint,t.attempts FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=$1 AND p.owner_id=$2 FOR UPDATE OF t',
    [req.params.id,res.locals.userId],
   );
   if(!found.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'TASK_NOT_FOUND'});return;}
   const task=found.rows[0];
-  if(!['failed','queue_error'].includes(task.status)){await client.query('ROLLBACK');res.status(409).json({error:'TASK_NOT_RETRYABLE',message:'Yalnızca başarısız veya kuyruğa alınamamış görevler yeniden başlatılabilir.'});return;}
+  if(!['failed','queue_error'].includes(task.status)){await client.query('ROLLBACK');res.status(409).json({error:'TASK_NOT_RETRYABLE',message:'Yalnızca başarısız veya kuyruğa alınamamış görevler yeniden başlatılabilir.'});return;}\n  if(task.attempts>=6){await client.query('ROLLBACK');res.status(409).json({error:'TASK_ATTEMPT_LIMIT',message:'Bu görev toplam altı çalıştırma denemesine ulaştı. Tekrar denemeden önce hatayı incele.'});return;}
   await client.query(
-   "UPDATE tasks SET status='queued',error=NULL,progress=LEAST(90,jsonb_object_length(COALESCE(checkpoint,'{}'::jsonb))*5),heartbeat_at=NULL,finished_at=NULL,updated_at=NOW() WHERE id=$1",
+   "UPDATE tasks SET status='queued',error=NULL,progress=LEAST(90,(SELECT COUNT(*)::int*5 FROM jsonb_object_keys(COALESCE(checkpoint,'{}'::jsonb)))),heartbeat_at=NULL,finished_at=NULL,updated_at=NOW() WHERE id=$1",
    [task.id],
   );
   await client.query('INSERT INTO task_logs(id,task_id,level,message) VALUES($1,$2,$3,$4)',[randomUUID(),task.id,'info','Kullanıcı görevi yeniden kuyruğa aldı; kayıtlı AI checkpoint adımları korunuyor.']);
