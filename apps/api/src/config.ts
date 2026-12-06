@@ -5,6 +5,6 @@ const envSchema = z.object({
  JWT_SECRET:z.string().min(32), ENCRYPTION_KEY:z.string().min(32), CORS_ORIGIN:z.string().default('http://localhost:5173'),
  COOKIE_SECURE:z.enum(['true','false']).default('false'), GITHUB_CLIENT_ID:z.string().optional(),
  GITHUB_CLIENT_SECRET:z.string().optional(), GITHUB_CALLBACK_URL:z.string().url().default('http://localhost:4000/api/auth/github/callback'),
- FRONTEND_URL:z.string().url().default('http://localhost:5173'),
+ FRONTEND_URL:z.string().url().default('http://localhost:5173'), SANDBOX_DOCKER_HOST:z.string().url().default('http://sandbox-engine:2375'),
 });
 export const config=envSchema.parse(process.env);
