@@ -46,7 +46,7 @@ export async function executeAI(connectionId:string,userId:string,messages:AIMes
 }
 
 
-export type AIWorkflowMode='single'|'parallel'|'compare'|'team';
+import { validateAIWorkflowSelection, type AIWorkflowMode } from './ai-workflow-policy.js';
 
 function workflowGoal(messages:AIMessage[]):string {
   return messages.filter(message=>message.role==='user').map(message=>message.content).join('\n\n').slice(0,30000);
@@ -62,11 +62,9 @@ export async function executeAIWorkflow(
   messages:AIMessage[],
   mode:AIWorkflowMode,
 ):Promise<unknown>{
-  const uniqueIds=[...new Set(connectionIds)];
-  if(uniqueIds.length===0||uniqueIds.length>5||uniqueIds.length!==connectionIds.length)throw new Error('INVALID_AI_TEAM_SIZE');
-  if(!['single','parallel','compare','team'].includes(mode))throw new Error('INVALID_AI_WORKFLOW_MODE');
-  if(mode==='single'&&uniqueIds.length!==1)throw new Error('SINGLE_MODE_REQUIRES_ONE_AGENT');
-  if((mode==='compare'||mode==='team')&&uniqueIds.length<2)throw new Error('MULTI_AGENT_MODE_REQUIRES_TWO_AGENTS');
+  const validationError=validateAIWorkflowSelection(connectionIds,mode);
+  if(validationError)throw new Error(validationError);
+  const uniqueIds=[...connectionIds];
   const accessible=await pool.query('SELECT id FROM ai_connections WHERE user_id=$1 AND id=ANY($2::uuid[])',[userId,uniqueIds]);
   if(accessible.rowCount!==uniqueIds.length)throw new Error('AI_CONNECTION_NOT_FOUND');
   if(mode==='single')return {mode,result:await executeAI(uniqueIds[0],userId,messages)};
