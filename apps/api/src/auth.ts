@@ -4,11 +4,13 @@ import jwt from 'jsonwebtoken';
 import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
 import {pool} from './db.js';
+import {encryptSecret} from './secrets.js';
 import {config} from './config.js';
 import {connection} from './queue.js';
 export const authRouter=Router();
 const cookie='paiy_session';
 const githubStateCookie='paiy_github_oauth_state';
+const githubConnectCookie='paiy_github_connect_state';
 const githubStateCookieOptions={httpOnly:true,secure:config.COOKIE_SECURE==='true',sameSite:'lax' as const,path:'/api/auth/github/callback',maxAge:10*60*1000};
 function authRateLimit(scope:string,limit:number,windowSeconds:number){return async(req:Request,res:Response,next:NextFunction)=>{try{const bucket=Math.floor(Date.now()/1000/windowSeconds);const key='rate:auth:'+scope+':'+req.ip+':'+bucket;const count=await connection.incr(key);if(count===1)await connection.expire(key,windowSeconds+1);if(count>limit){res.setHeader('Retry-After',String(windowSeconds));res.status(429).json({error:'RATE_LIMITED',message:'Çok fazla deneme yapıldı. Bir süre sonra tekrar dene.'});return;}next();}catch(e){next(e);}};}
 const cookieOptions={httpOnly:true,secure:config.COOKIE_SECURE==='true',sameSite:'lax' as const,path:'/',maxAge:7*86400000};
@@ -45,7 +47,31 @@ authRouter.get('/github',authRateLimit('github',15,900),async(_req,res)=>{
  res.redirect('https://github.com/login/oauth/authorize?'+q.toString());
 });
 authRouter.get('/github/callback',async(req,res)=>{
- const code=typeof req.query.code==='string'?req.query.code:'';const state=typeof req.query.state==='string'?req.query.state:'';const cookieState=typeof req.cookies?.[githubStateCookie]==='string'?req.cookies[githubStateCookie]:'';
+ const code=typeof req.query.code==='string'?req.query.code:'';const state=typeof req.query.state==='string'?req.query.state:'';
+ const connectCookie=typeof req.cookies?.[githubConnectCookie]==='string'?req.cookies[githubConnectCookie]:'';
+ if(connectCookie){
+  res.clearCookie(githubConnectCookie,{httpOnly:true,secure:config.COOKIE_SECURE==='true',sameSite:'lax',path:'/api/auth/github/callback'});
+  const stateMatches=!!state&&Buffer.byteLength(state)===Buffer.byteLength(connectCookie)&&timingSafeEqual(Buffer.from(state),Buffer.from(connectCookie));
+  const expectedUser=stateMatches?await connection.getdel('oauth:github-connect:'+state):null;
+  let sessionUser='';
+  try{const session=jwt.verify(req.cookies?.[cookie]||'',config.JWT_SECRET,{issuer:'paiy-api'}) as jwt.JwtPayload;sessionUser=typeof session.sub==='string'?session.sub:'';}catch{}
+  if(!code||!stateMatches||!expectedUser||expectedUser!==sessionUser){res.redirect(config.FRONTEND_URL+'/?github=state_error');return;}
+  try{
+   const tr=await fetch('https://github.com/login/oauth/access_token',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({client_id:config.GITHUB_CLIENT_ID,client_secret:config.GITHUB_CLIENT_SECRET,code,redirect_uri:config.GITHUB_CALLBACK_URL}),signal:AbortSignal.timeout(30000),redirect:'error'});
+   const td=await tr.json() as {access_token?:string;scope?:string};
+   if(!tr.ok||!td.access_token)throw new Error('GITHUB_CONNECT_TOKEN_EXCHANGE_FAILED');
+   const profileResponse=await fetch('https://api.github.com/user',{headers:{Authorization:'Bearer '+td.access_token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},signal:AbortSignal.timeout(30000),redirect:'error'});
+   if(!profileResponse.ok)throw new Error('GITHUB_CONNECT_PROFILE_FAILED');
+   const profile=await profileResponse.json() as {id:number;login:string;avatar_url?:string};
+   await pool.query(
+    'INSERT INTO github_accounts(id,user_id,github_id,login,avatar_url,encrypted_access_token,scopes) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(user_id,github_id) DO UPDATE SET login=EXCLUDED.login,avatar_url=EXCLUDED.avatar_url,encrypted_access_token=EXCLUDED.encrypted_access_token,scopes=EXCLUDED.scopes,updated_at=NOW()',
+    [randomUUID(),sessionUser,profile.id,profile.login,profile.avatar_url??null,encryptSecret(td.access_token),td.scope??''],
+   );
+   res.redirect(config.FRONTEND_URL+'/?github=connected');
+  }catch{res.redirect(config.FRONTEND_URL+'/?github=connect_error');}
+  return;
+ }
+ const cookieState=typeof req.cookies?.[githubStateCookie]==='string'?req.cookies[githubStateCookie]:'';
  res.clearCookie(githubStateCookie,{httpOnly:true,secure:config.COOKIE_SECURE==='true',sameSite:'lax',path:'/api/auth/github/callback'});
  const stateMatches=!!state&&!!cookieState&&Buffer.byteLength(state)===Buffer.byteLength(cookieState)&&timingSafeEqual(Buffer.from(state),Buffer.from(cookieState));
  if(!code||!stateMatches||!(await connection.getdel('oauth:github:'+state))){res.redirect(config.FRONTEND_URL+'/?auth=github_state_error');return;}
