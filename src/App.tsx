@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import AuthGate from './AuthGate';
+import CodeEditor from './CodeEditor';
 import {
   Activity, Bot, Boxes, Bug, ChevronDown, CircleHelp, Code2, Command, History,
   Cpu, FolderGit2, Gamepad2, Github, Layers3, Menu, Plus, Search,
@@ -23,6 +24,20 @@ const studios = [
   { name: 'Minecraft Studio' as const, icon: Layers3, desc: 'Mod, harita, boss, eşya ve oyun içi test.', tag: 'MINECRAFT' },
   { name: 'Game Studio' as const, icon: Gamepad2, desc: '2D ve 3D oyunlarını üret ve anında dene.', tag: 'OYUN' },
 ];
+function editorLanguage(path:string):string{
+  const extension=path.split('.').pop()?.toLowerCase()||'';
+  const languages:Record<string,string>={
+    js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',
+    ts:'typescript',tsx:'typescript',py:'python',json:'json',jsonc:'json',
+    html:'html',htm:'html',css:'css',scss:'scss',less:'less',
+    md:'markdown',mdx:'markdown',yml:'yaml',yaml:'yaml',
+    sh:'shell',bash:'shell',zsh:'shell',sql:'sql',xml:'xml',svg:'xml',
+    java:'java',cs:'csharp',cpp:'cpp',c:'c',h:'cpp',go:'go',rs:'rust',
+    php:'php',rb:'ruby',toml:'ini',ini:'ini',dockerfile:'dockerfile'
+  };
+  return languages[extension]||'plaintext';
+}
+
 function Dashboard() {
   const [active, setActive] = useState<Studio>('Genel Bakış');
   const [search, setSearch] = useState('');
@@ -338,7 +353,7 @@ function Dashboard() {
           </div>
           <div className="ide-body">
             <div className="ide-explorer"><b>PROJE DOSYALARI</b>{ideFiles.length?ideFiles.map(path=><button key={path} className={path===idePath?'active-file':''} onClick={()=>{setIdePath(path);fetch(API+'/api/projects/'+ideProjectId+'/files',{credentials:'include'}).then(r=>r.json()).then(d=>{const file=(d.files||[]).find((x:{path:string})=>x.path===path);if(file)setIdeCode(file.content);});}}>{path}</button>):<small>Henüz kayıtlı dosya yok</small>}</div>
-            <div className="ide-editor-column"><div className="ide-filebar"><span>{idePath}</span><span>{ideRuntime==='node'?'JavaScript':'Python'}</span></div><textarea className="ide-code" spellCheck={false} value={ideCode} onChange={e=>setIdeCode(e.target.value)} aria-label="Kaynak kod editörü"/><div className="ide-terminal"><div><b><Terminal size={13}/> ÇALIŞTIRMA ÇIKTISI</b><small>{ideTaskId?'Görev '+ideTaskId.slice(0,8):'Beklemede'}</small></div><pre>{ideOutput}</pre></div>{ideVersionsOpen&&<div className="ide-version-list"><div><b><History size={13}/> DOSYA GEÇMİŞİ</b><small>{ideHistoryBusy?'Yükleniyor…':ideVersions.length+' kayıt'}</small></div>{ideVersions.length?ideVersions.map(version=><div className="ide-version-row" key={version.revision}><span><b>Rev. {version.revision}</b><small>{new Date(version.createdAt).toLocaleString('tr-TR')} {version.createdBy?'· '+version.createdBy:''}</small></span><button className="secondary-button" disabled={ideHistoryBusy} onClick={()=>restoreIdeVersion(version.revision)}><RotateCcw size={12}/> Geri yükle</button></div>):<small className="ide-no-versions">Bu dosya için sürüm kaydı yok.</small>}</div>}</div>
+            <div className="ide-editor-column"><div className="ide-filebar"><span>{idePath}</span><span>{editorLanguage(idePath)} · Ctrl+S Kaydet · Ctrl+Enter Çalıştır</span></div><CodeEditor path={ideProjectId+'/'+idePath} language={editorLanguage(idePath)} value={ideCode} onChange={setIdeCode} onSave={()=>saveIdeFile().catch(e=>setNotice(e.message))} onRun={()=>runIdeCode().catch(e=>setNotice(e.message))}/><div className="ide-terminal"><div><b><Terminal size={13}/> ÇALIŞTIRMA ÇIKTISI</b><small>{ideTaskId?'Görev '+ideTaskId.slice(0,8):'Beklemede'}</small></div><pre>{ideOutput}</pre></div>{ideVersionsOpen&&<div className="ide-version-list"><div><b><History size={13}/> DOSYA GEÇMİŞİ</b><small>{ideHistoryBusy?'Yükleniyor…':ideVersions.length+' kayıt'}</small></div>{ideVersions.length?ideVersions.map(version=><div className="ide-version-row" key={version.revision}><span><b>Rev. {version.revision}</b><small>{new Date(version.createdAt).toLocaleString('tr-TR')} {version.createdBy?'· '+version.createdBy:''}</small></span><button className="secondary-button" disabled={ideHistoryBusy} onClick={()=>restoreIdeVersion(version.revision)}><RotateCcw size={12}/> Geri yükle</button></div>):<small className="ide-no-versions">Bu dosya için sürüm kaydı yok.</small>}</div>}</div>
           </div>
           <div className="ide-safety">Her çalıştırma yeni konteynerde yapılır · Ağ erişimi kapalı · 20 sn zaman sınırı · 256 MB bellek · Proje ana makineye mount edilmez</div>
         </section>}
