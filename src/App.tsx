@@ -39,7 +39,10 @@ function Dashboard() {
   const [ideFiles,setIdeFiles]=useState<string[]>([]);
   const [ideBusy,setIdeBusy]=useState(false);
   const [ideTaskId,setIdeTaskId]=useState('');
-  const [ideOutput,setIdeOutput]=useState('Henüz çalıştırma yapılmadı.');\n  const [ideVersions,setIdeVersions]=useState<{revision:number;createdAt:string;createdBy?:string|null}[]>([]);\n  const [ideVersionsOpen,setIdeVersionsOpen]=useState(false);\n  const [ideHistoryBusy,setIdeHistoryBusy]=useState(false);
+  const [ideOutput,setIdeOutput]=useState('Henüz çalıştırma yapılmadı.');
+  const [ideVersions,setIdeVersions]=useState<{revision:number;createdAt:string;createdBy?:string|null}[]>([]);
+  const [ideVersionsOpen,setIdeVersionsOpen]=useState(false);
+  const [ideHistoryBusy,setIdeHistoryBusy]=useState(false);
   useEffect(()=>{let alive=true;fetch(API+'/api/projects',{credentials:'include'}).then(async r=>{if(!r.ok)throw new Error('Projeler yüklenemedi.');return r.json();}).then(d=>{if(alive)setProjects(d.projects||[]);}).catch(e=>{if(alive)setProjectError(e.message);});return()=>{alive=false;};},[]);
   useEffect(()=>{let alive=true;const load=()=>fetch(API+'/api/tasks',{credentials:'include'}).then(r=>r.ok?r.json():{tasks:[]}).then(d=>{if(alive)setCloudTasks(d.tasks||[]);}).catch(()=>{});load();const timer=window.setInterval(load,5000);return()=>{alive=false;window.clearInterval(timer);};},[]);
   useEffect(()=>{if(!ideProjectId&&projects.length)setIdeProjectId(projects[0].id);},[projects,ideProjectId]);
