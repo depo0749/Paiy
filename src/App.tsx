@@ -44,7 +44,7 @@ function Dashboard() {
   useEffect(()=>{let alive=true;const load=()=>fetch(API+'/api/tasks',{credentials:'include'}).then(r=>r.ok?r.json():{tasks:[]}).then(d=>{if(alive)setCloudTasks(d.tasks||[]);}).catch(()=>{});load();const timer=window.setInterval(load,5000);return()=>{alive=false;window.clearInterval(timer);};},[]);
   useEffect(()=>{if(!ideProjectId&&projects.length)setIdeProjectId(projects[0].id);},[projects,ideProjectId]);
   useEffect(()=>{if(!ideProjectId)return;let alive=true;fetch(API+'/api/projects/'+ideProjectId+'/files',{credentials:'include'}).then(r=>r.ok?r.json():{files:[]}).then(d=>{if(!alive)return;const files=d.files||[];setIdeFiles(files.map((x:{path:string})=>x.path));const current=files.find((x:{path:string})=>x.path===idePath);if(current)setIdeCode(current.content);else setIdeCode(ideRuntime==='node'?'console.log("Merhaba Paiy!");\n':'print("Merhaba Paiy!")\n');}).catch(()=>{});return()=>{alive=false;};},[ideProjectId,idePath,ideRuntime]);
-  useEffect(()=>{if(!ideProjectId||!idePath)return;let alive=true;fetch(API+'/api/projects/'+ideProjectId+'/file-versions?path='+encodeURIComponent(idePath),{credentials:'include'}).then(r=>r.ok?r.json():{versions:[]}).then(d=>{if(alive)setIdeVersions(d.versions||[]);}).catch(()=>{});return()=>{alive=false;};},[ideProjectId,idePath,ideCode]);
+  useEffect(()=>{if(!ideProjectId||!idePath)return;let alive=true;fetch(API+'/api/projects/'+ideProjectId+'/file-versions?path='+encodeURIComponent(idePath),{credentials:'include'}).then(r=>r.ok?r.json():{versions:[]}).then(d=>{if(alive)setIdeVersions(d.versions||[]);}).catch(()=>{});return()=>{alive=false;};},[ideProjectId,idePath]);
   useEffect(()=>{if(!ideTaskId)return;const task=cloudTasks.find(t=>t.id===ideTaskId);if(!task||!task.result)return;const result=task.result;setIdeOutput('Durum: '+task.status+' | Çıkış kodu: '+String(result.exitCode??'-')+' | Süre: '+String(result.durationMs??'-')+' ms\n'+(result.stdout||'')+(result.stderr?'\n'+result.stderr:''));},[cloudTasks,ideTaskId]);
   useEffect(()=>{let alive=true;fetch(API+'/api/ai/connections',{credentials:'include'}).then(r=>r.ok?r.json():{connections:[]}).then(d=>{if(alive)setAiConnections(d.connections||[]);}).catch(()=>{});return()=>{alive=false;};},[]);
   const addAIConnection=async()=>{const provider=window.prompt('Sağlayıcı: openai, anthropic, google veya openai-compatible','openai');if(!provider||!['openai','anthropic','google','openai-compatible'].includes(provider))return;const label=window.prompt('Bağlantı adı',provider);if(!label)return;const model=window.prompt('Model adı',provider==='openai'?'gpt-4o-mini':provider==='anthropic'?'claude-3-5-sonnet-latest':provider==='google'?'gemini-2.0-flash':'model-name');if(!model)return;const apiKey=window.prompt('API anahtarı (sunucuda şifrelenerek saklanır)');if(!apiKey)return;setAiBusy(true);try{const r=await fetch(API+'/api/ai/connections',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,label,model,apiKey})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Bağlantı eklenemedi.');setAiConnections(c=>[d.connection,...c]);setNotice('AI bağlantısı güvenli şekilde kaydedildi.');}catch(e){setNotice(e instanceof Error?e.message:'AI bağlantısı eklenemedi.');}finally{setAiBusy(false);}};
@@ -62,7 +62,7 @@ function Dashboard() {
     if(!idePath.trim()){setNotice('Dosya yolunu yazmalısın.');return false;}
     const r=await fetch(API+'/api/projects/'+ideProjectId+'/files',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:idePath,content:ideCode})});
     const d=await r.json();if(!r.ok)throw new Error(d.error||'Dosya kaydedilemedi.');
-    setIdeFiles(files=>files.includes(idePath)?files:[...files,idePath].sort());setNotice('Dosya proje alanına kaydedildi.');return true;
+    setIdeFiles(files=>files.includes(idePath)?files:[...files,idePath].sort());await refreshIdeVersions();setNotice('Dosya proje alanına kaydedildi.');return true;
   };
   const refreshIdeVersions=async()=>{
     if(!ideProjectId||!idePath)return;
@@ -93,7 +93,7 @@ function Dashboard() {
       const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:ideProjectId,kind:'build',payload:{runtime:ideRuntime,entrypoint:idePath}})});
       const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Çalıştırma görevi oluşturulamadı.');
       const project=projects.find(p=>p.id===ideProjectId);
-      setIdeTaskId(d.task.id);setIdeFiles(files=>files.includes(idePath)?files:[...files,idePath].sort());
+      setIdeTaskId(d.task.id);setIdeFiles(files=>files.includes(idePath)?files:[...files,idePath].sort());await refreshIdeVersions();
       setCloudTasks(tasks=>[{id:d.task.id,projectId:ideProjectId,projectName:project?.name||'Proje',kind:'build',status:'queued',createdAt:new Date().toISOString()},...tasks]);
       setIdeOutput('Görev sunucu kuyruğuna alındı. Worker sonucu bekleniyor…');
     }catch(e){const message=e instanceof Error?e.message:'Çalıştırma başarısız.';setIdeOutput('Hata: '+message);setNotice(message);}finally{setIdeBusy(false);}
