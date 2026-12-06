@@ -36,7 +36,8 @@ async function ensureImage(image: string): Promise<void> {
   if (check.ok) return;
   if (check.status !== 404) throw new Error('SANDBOX_IMAGE_CHECK_FAILED');
   const params = new URLSearchParams({ fromImage: image });
-  const pull = await request('/images/create?' + params.toString(), { method: 'POST' }, 180_000);\n  await pull.text();
+  const pull = await request('/images/create?' + params.toString(), { method: 'POST' }, 180_000);
+  await pull.text();
 }
 
 export async function executeSandbox(runtime: Runtime, code: string): Promise<SandboxResult> {
