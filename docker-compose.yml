@@ -59,7 +59,7 @@ services:
       SANDBOX_DOCKER_HOST: http://sandbox-engine:2375
     networks:
       - default
-      - sandbox
+      - sandbox-control
     depends_on:
       postgres:
         condition: service_healthy
@@ -76,12 +76,14 @@ services:
     cpus: 3.0
     pids_limit: 1024
     environment:
-      DOCKER_TLS_CERTDIR: ""
-    command: ["dockerd"]
+      DOCKERD_ROOTLESS_ROOTLESSKIT_FLAGS: "-p 0.0.0.0:2375:2375/tcp"
+    entrypoint: ["dockerd-rootless.sh"]
+    command: ["-H", "tcp://0.0.0.0:2375"]
     volumes:
       - sandbox_data:/home/rootless/.local/share/docker
     networks:
-      - sandbox
+      - sandbox-control
+      - sandbox-egress
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:2375/_ping | grep -q OK"]
       interval: 5s
@@ -96,5 +98,7 @@ volumes:
   sandbox_data:
 
 networks:
-  sandbox:
+  sandbox-control:
+    internal: true
+  sandbox-egress:
     driver: bridge
