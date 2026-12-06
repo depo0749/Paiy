@@ -128,8 +128,8 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
     const message = error instanceof Error ? error.message : 'Unknown worker error';
     const terminal = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
     await pool.query(
-      "UPDATE tasks SET status=$1,error=$2,heartbeat_at=NOW(),finished_at=CASE WHEN $1='failed' THEN NOW() ELSE NULL END,updated_at=NOW() WHERE id=$3",
-      [terminal ? 'failed' : 'queued', message.slice(0, 2000), taskId],
+      'UPDATE tasks SET status=$1,error=$2,heartbeat_at=NOW(),finished_at=CASE WHEN $4::boolean THEN NOW() ELSE NULL END,updated_at=NOW() WHERE id=$3',
+      [terminal ? 'failed' : 'queued', message.slice(0, 2000), taskId, terminal],
     );
     await writeTaskLog(taskId,terminal?'error':'warn',`Worker hatası: ${message.slice(0,1700)}`);
     throw error;
