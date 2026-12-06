@@ -15,6 +15,38 @@ jobs:
         run: |
           cp .env.example .env
           docker compose config --quiet
+      - name: Smoke test authenticated multi-file sandbox execution
+        run: |
+          docker compose up -d --wait --wait-timeout 180 postgres redis sandbox-engine
+          docker compose up -d api worker
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:4000/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:4000/health >/dev/null
+          curl -fsS -c /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' \
+            -d '{"email":"ci-smoke@example.test","password":"ci-smoke-password-123","displayName":"CI Smoke"}' \
+            http://localhost:4000/api/auth/register >/dev/null
+          PROJECT=$(curl -fsS -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' \
+            -d '{"name":"Sandbox CI smoke"}' http://localhost:4000/api/projects | jq -r '.project.id')
+          curl -fsS -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
+            -d '{"path":"main.js","content":"const msg = require(\u0027./message.js\u0027); console.log(msg);"}' \
+            "http://localhost:4000/api/projects/$PROJECT/files" >/dev/null
+          curl -fsS -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
+            -d '{"path":"message.js","content":"module.exports = \u0027paiy-sandbox-ok\u0027;"}' \
+            "http://localhost:4000/api/projects/$PROJECT/files" >/dev/null
+          TASK=$(curl -fsS -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' \
+            -d "{\"projectId\":\"$PROJECT\",\"kind\":\"build\",\"payload\":{\"runtime\":\"node\",\"entrypoint\":\"main.js\"}}" \
+            http://localhost:4000/api/tasks | jq -r '.task.id')
+          for attempt in $(seq 1 90); do
+            STATUS=$(curl -fsS -b /tmp/paiy-ci-cookies.txt http://localhost:4000/api/tasks | jq -r --arg id "$TASK" '.tasks[] | select(.id==$id) | .status')
+            [ "$STATUS" = "completed" ] && break
+            [ "$STATUS" = "failed" ] && break
+            sleep 2
+          done
+          curl -fsS -b /tmp/paiy-ci-cookies.txt http://localhost:4000/api/tasks |
+            jq -e --arg id "$TASK" '.tasks[] | select(.id==$id and .status=="completed" and .result.exitCode==0 and (.result.stdout | contains("paiy-sandbox-ok")))' >/dev/null
+          docker compose down -v
       - name: Build web app
         run: |
           npm install
