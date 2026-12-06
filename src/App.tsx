@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import AuthGate from './AuthGate';
 import {
   Activity, Bot, Boxes, Bug, ChevronDown, CircleHelp, Code2, Command,
@@ -6,6 +6,8 @@ import {
   Settings2, ShieldCheck, Sparkles, Terminal, Workflow, X, Zap,
 } from 'lucide-react';
 
+type Project = {id:string;name:string;description:string;repositoryUrl?:string;createdAt:string};
+const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio';
 const studios = [
   { name: 'IDE Studio' as const, icon: Code2, desc: 'Kodla, çalıştır, hata ayıkla ve önizle.', tag: 'GELİŞTİRME' },
@@ -21,6 +23,11 @@ function Dashboard() {
   const [messages, setMessages] = useState(['Merhaba! Projenin hedefini anlat; birlikte görev planı hazırlayalım.']);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [notice, setNotice] = useState('');
+  const [projects,setProjects] = useState<Project[]>([]);
+  const [projectBusy,setProjectBusy] = useState(false);
+  const [projectError,setProjectError] = useState('');
+  useEffect(()=>{let alive=true;fetch(API+'/api/projects',{credentials:'include'}).then(async r=>{if(!r.ok)throw new Error('Projeler yüklenemedi.');return r.json();}).then(d=>{if(alive)setProjects(d.projects||[]);}).catch(e=>{if(alive)setProjectError(e.message);});return()=>{alive=false;};},[]);
+  const createProject = async()=>{const name=window.prompt('Proje adı');if(!name?.trim())return;setProjectBusy(true);setProjectError('');try{const r=await fetch(API+'/api/projects',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.trim()})});const d=await r.json();if(!r.ok)throw new Error(d.error==='VALIDATION_ERROR'?'Proje bilgilerini kontrol et.':'Proje oluşturulamadı.');setProjects(p=>[d.project,...p]);setNotice('Proje başarıyla oluşturuldu.');}catch(e){setProjectError(e instanceof Error?e.message:'Sunucuya ulaşılamadı.');}finally{setProjectBusy(false);}};
   const filtered = useMemo(() => studios.filter(s => s.name.toLowerCase().includes(search.toLowerCase())), [search]);
   const send = () => {
     if (!prompt.trim()) return;
@@ -34,7 +41,7 @@ function Dashboard() {
       <button className="workspace"><span className="workspace-avatar">D</span><span><b>Kişisel çalışma alanı</b><small>Varsayılan alan</small></span><ChevronDown size={15}/></button>
       <div className="nav-caption">ÇALIŞMA ALANI</div>
       <button className={`nav-item ${active === 'Genel Bakış' ? 'selected' : ''}`} onClick={() => setActive('Genel Bakış')}><Activity size={17}/>Genel Bakış</button>
-      <button className="nav-item" onClick={() => setNotice('Proje kayıt ve yönetim servisi henüz geliştirilmedi.')}><FolderGit2 size={17}/>Projeler <span className="nav-number">0</span></button>
+      <button className="nav-item" onClick={() => setActive('Genel Bakış')}><FolderGit2 size={17}/>Projeler <span className="nav-number">{projects.length}</span></button>
       <div className="nav-caption nav-gap">STÜDYOLAR</div>
       {studios.map(studio => <button key={studio.name} className={`nav-item ${active === studio.name ? 'selected' : ''}`} onClick={() => setActive(studio.name)}><studio.icon size={17}/>{studio.name}</button>)}
       <div className="nav-caption nav-gap">YÖNETİM</div>
@@ -50,13 +57,13 @@ function Dashboard() {
       <header className="topbar"><div className="breadcrumbs"><button className="icon-button" onClick={() => setSidebarOpen(v => !v)} aria-label="Menüyü aç/kapat"><Menu size={18}/></button><span>Çalışma alanı</span><i>/</i><b>{active}</b></div><div className="top-actions"><label className="search"><Search size={15}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Stüdyo ara..."/></label><a className="github-link" href="https://github.com/depo0749/Paiy" target="_blank" rel="noreferrer"><Github size={16}/> GitHub</a><span className="user-bubble">U</span></div></header>
       <div className="content">
         {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Bildirimi kapat"><X size={15}/></button></div>}
-        <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> AI DESTEKLİ GELİŞTİRME ORTAMI</div><h1>{active === 'Genel Bakış' ? 'Geliştirme alanına hoş geldin.' : active}</h1><p>{active === 'Genel Bakış' ? 'Fikirlerini projelere dönüştür. Geliştirme araçların tek bir yerde.' : 'Çalışma alanını seç, projenin üretim sürecini yönet.'}</p></div><button className="primary-button" onClick={() => setNotice('Yeni proje oluşturma akışı backend tamamlandığında etkinleştirilecek.')}><Plus size={17}/> Yeni proje</button></section>
-        <section className="architecture-note"><div className="note-icon"><ShieldCheck size={19}/></div><div><b>Başlangıç sürümü · Arayüz iskeleti</b><p>Bu commit temel çalışma alanını oluşturur. Kimlik doğrulama, AI API bağlantıları, gerçek kod çalıştırma ve kalıcı bulut worker servisleri henüz eklenmemiştir.</p></div><span className="version">v0.1.0</span></section>
+        <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> AI DESTEKLİ GELİŞTİRME ORTAMI</div><h1>{active === 'Genel Bakış' ? 'Geliştirme alanına hoş geldin.' : active}</h1><p>{active === 'Genel Bakış' ? 'Fikirlerini projelere dönüştür. Geliştirme araçların tek bir yerde.' : 'Çalışma alanını seç, projenin üretim sürecini yönet.'}</p></div><button className="primary-button" onClick={createProject} disabled={projectBusy}><Plus size={17}/> Yeni proje</button></section>
+        <section className="architecture-note"><div className="note-icon"><ShieldCheck size={19}/></div><div><b>Çalışma alanı · Proje yönetimi etkin</b><p>Hesap ve proje kayıtları sunucuya bağlı. AI sağlayıcıları ve stüdyo yürütücüleri sıradaki entegrasyon aşamasındadır.</p></div><span className="version">v0.1.0</span></section>
         <section className="section"><div className="section-title"><div><h2>Geliştirme stüdyoları</h2><p>İhtiyacına uygun çalışma ortamını seç.</p></div><span>{filtered.length} STÜDYO</span></div>
           <div className="studio-grid">{filtered.map(studio => <button key={studio.name} className="studio-card" onClick={() => setActive(studio.name)}><div className="studio-card-top"><span className="studio-icon"><studio.icon size={20}/></span><small>{studio.tag}</small></div><h3>{studio.name}</h3><p>{studio.desc}</p><div className="studio-open">Çalışma alanını aç <span>↗</span></div></button>)}</div>
         </section>
         <div className="bottom-grid">
-          <section className="panel"><div className="panel-heading"><div><h3>Son projeler</h3><p>Projelerin burada listelenecek.</p></div><button className="subtle-button" onClick={() => setNotice('Henüz kayıtlı proje yok.')}>Tümünü gör</button></div><div className="empty"><span className="empty-icon"><FolderGit2 size={22}/></span><b>Henüz proje yok</b><p>İlk projen oluşturulduğunda burada görünecek.</p><button className="secondary-button" onClick={() => setNotice('Proje oluşturma API’si henüz hazır değil.')}><Plus size={15}/> Proje oluştur</button></div></section>
+          <section className="panel"><div className="panel-heading"><div><h3>Projelerim</h3><p>Hesabına bağlı sunucu kayıtları.</p></div><button className="subtle-button" onClick={createProject}>Yeni proje</button></div>{projectError&&<div className="project-error">{projectError}</div>}{projects.length===0?<div className="empty"><span className="empty-icon"><FolderGit2 size={22}/></span><b>Henüz proje yok</b><p>İlk projen sunucuya kaydedilecek.</p><button className="secondary-button" onClick={createProject} disabled={projectBusy}><Plus size={15}/> Proje oluştur</button></div>:<div className="project-list">{projects.slice(0,6).map(p=><div className="project-entry" key={p.id}><span className="empty-icon"><FolderGit2 size={18}/></span><div><b>{p.name}</b><small>{p.description||'Açıklama eklenmemiş'}</small></div><time>{new Date(p.createdAt).toLocaleDateString('tr-TR')}</time></div>)}</div>}</section>
           <section className="panel"><div className="panel-heading"><div><h3>Bulut görevleri</h3><p>Bilgisayarından bağımsız çalışan işler.</p></div><Cpu size={18} className="panel-accent"/></div><div className="task-row"><span className="task-dot pending"/><span>Worker bağlantısı</span><small>Bekleniyor</small></div><div className="task-row"><span className="task-dot"/><span>Checkpoint sistemi</span><small>Planlandı</small></div><div className="task-row"><span className="task-dot"/><span>Görev kurtarma</span><small>Planlandı</small></div><div className="infra-hint"><Zap size={14}/> Sunucu worker servisi henüz yapılandırılmadı.</div></section>
         </div>
         <footer>DEV PLATFORM <span>·</span> İlk geliştirme sürümü <span>·</span> <a href="https://github.com/depo0749/Paiy" target="_blank" rel="noreferrer">Kaynak kod</a></footer>
