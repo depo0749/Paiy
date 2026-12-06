@@ -11,7 +11,8 @@ type AIConnection={id:string;provider:string;label:string;model:string};
 type AIWorkflowMode='single'|'parallel'|'compare'|'team';
 type GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};
 type GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
-type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;[key:string]:unknown}};\ntype AIProposal={id:string;projectId:string;taskId?:string;status:'pending'|'approved'|'rejected'|'stale';summary:string;changes:{path:string;before:string;after:string}[];createdAt:string};
+type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;[key:string]:unknown}};
+type AIProposal={id:string;projectId:string;taskId?:string;status:'pending'|'approved'|'rejected'|'stale';summary:string;changes:{path:string;before:string;after:string}[];createdAt:string};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları';
 const studios = [
@@ -38,7 +39,9 @@ function Dashboard() {
   const [aiConnections,setAiConnections]=useState<AIConnection[]>([]);
   const [selectedAIConnectionIds,setSelectedAIConnectionIds]=useState<string[]>([]);
   const [aiWorkflowMode,setAiWorkflowMode]=useState<AIWorkflowMode>('single');
-  const [aiBusy,setAiBusy]=useState(false);\n  const [errorProposals,setErrorProposals]=useState<AIProposal[]>([]);\n  const [proposalBusy,setProposalBusy]=useState(false);
+  const [aiBusy,setAiBusy]=useState(false);
+  const [errorProposals,setErrorProposals]=useState<AIProposal>[]>([]);
+  const [proposalBusy,setProposalBusy]=useState(false);
   const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);
   const [queueBusy,setQueueBusy]=useState(false);
   const [ideProjectId,setIdeProjectId]=useState('');
