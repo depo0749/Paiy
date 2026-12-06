@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import AuthGate from './AuthGate';
 import {
   Activity, Bot, Boxes, Bug, ChevronDown, CircleHelp, Code2, Command,
   Cpu, FolderGit2, Gamepad2, Github, Layers3, Menu, Plus, Search,
@@ -13,7 +14,7 @@ const studios = [
   { name: 'Minecraft Studio' as const, icon: Layers3, desc: 'Mod, harita, boss, eşya ve oyun içi test.', tag: 'MINECRAFT' },
   { name: 'Game Studio' as const, icon: Gamepad2, desc: '2D ve 3D oyunlarını üret ve anında dene.', tag: 'OYUN' },
 ];
-export default function App() {
+function Dashboard() {
   const [active, setActive] = useState<Studio>('Genel Bakış');
   const [search, setSearch] = useState('');
   const [prompt, setPrompt] = useState('');
@@ -69,3 +70,5 @@ export default function App() {
     </aside>
   </div>;
 }
+
+export default function App() { return <AuthGate><Dashboard /></AuthGate>; }
