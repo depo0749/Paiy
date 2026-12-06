@@ -138,7 +138,7 @@ function Dashboard() {
           <div className="ide-safety">Her çalıştırma yeni konteynerde yapılır · Ağ erişimi kapalı · 20 sn zaman sınırı · 256 MB bellek · Proje ana makineye mount edilmez</div>
         </section>}
         {active==='Error Center'&&<section className="error-center">
-          <div className="error-center-heading"><div><b><Bug size={17}/> Error Center</b><p>Başarısız derleme ve çalıştırma görevlerinden hata kayıtları</p></div><span>{cloudTasks.filter(t=>t.status==='failed'||!!t.error).length} KAYIT</span></div>
+          <div className="error-center-heading"><div><b><Bug size={17}/> Error Center</b><p>Başarısız derleme ve çalıştırma görevlerinden hata kayıtları</p></div><span>{cloudTasks.filter(t=>t.status==='failed'||t.status==='queue_error').length} KAYIT</span></div>
           {cloudTasks.filter(t=>t.status==='failed'||!!t.error).length===0?<div className="error-empty"><ShieldCheck size={22}/><b>Açık hata kaydı yok</b><small>IDE'de başarısız bir çalıştırma olduğunda burada listelenecek.</small></div>:cloudTasks.filter(t=>t.status==='failed'||!!t.error).map(task=><article className="error-entry" key={task.id}>
             <div className="error-entry-top"><span className="error-severity"><Bug size={13}/> HATA</span><small>{new Date(task.createdAt).toLocaleString('tr-TR')}</small></div>
             <b>{task.projectName} · {task.kind}</b><p>{task.error||'Çalıştırma başarısız oldu.'}</p>
