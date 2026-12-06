@@ -28,6 +28,14 @@ Code execution is time-limited to 20 seconds, with 256 MiB memory, one CPU, 64 p
 
 For existing databases, migrations 002–005 must be applied in order (005 creates file history). Fresh databases create all tables from the init schema. The execution adapter supports multi-file Node/Python workspaces and local imports. It does not download npm/pip packages (sandbox networking is disabled) and is not yet a full multi-language toolchain, interactive terminal, debugger, Git workspace or web preview. This is not production-ready: separate the sandbox engine onto a dedicated host/VM, verify cgroup enforcement, add audit logs, output streaming, stronger sandboxing (e.g. gVisor/Firecracker), secret management and operational monitoring before public launch.
 
+## GitHub repository access
+GitHub sign-in is separate from repository authorization. To connect a repository account, start `GET /api/github/connect` while signed in; the separate OAuth flow requests the `repo` scope. Use:
+- GET /api/github/accounts and DELETE /api/github/accounts/:id
+- GET /api/github/repositories?accountId=<uuid>&page=1
+- POST /api/github/repositories/import with `{ "accountId": "<uuid>", "repository": "owner/repo", "projectName": "Optional" }`
+- POST /api/github/projects/:id/push with `{ "message": "Update from DEV PLATFORM" }`
+Import handles up to 300 text files, 5 MB total and 200 KB per file; it skips binary and unsupported paths. Push creates a Git commit and updates the selected branch; it does not yet delete remote files that are absent locally or resolve merge conflicts. The OAuth token is encrypted at rest with `ENCRYPTION_KEY`.
+
 ## AI provider connections
 Set `ENCRYPTION_KEY` in the root `.env` to a unique random value of at least 32 characters. It is used as the root key for AES-256-GCM encryption of provider API keys. Back it up securely; losing it makes stored credentials unreadable.
 Apply `infra/postgres/migrations/003_ai_connections.sql` to an existing database. Fresh databases create this table from the init schema.
