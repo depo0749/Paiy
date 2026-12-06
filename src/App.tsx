@@ -147,13 +147,13 @@ function Dashboard() {
     if(!aiConnections.length){setNotice('Hata analizi için önce bir AI bağlantısı ekle.');return;}
     setAiBusy(true);setNotice('Hata kaydı bağlı AI hesaplarına gönderildi; analizler bekleniyor…');
     const output=task.result?.stdout||'';
-    const detail=[`Proje: ${task.projectName}`,`Görev: ${task.kind}`,`Durum: ${task.status}`,`Hata: ${task.error||'Program sıfır dışı çıkış koduyla kapandı.'}`,`Çıkış kodu: ${task.result?.exitCode??'bilinmiyor'}`,`Çıktı/log: ${output}`].join('\\n').slice(0,24000);
+    const detail=[`Proje: ${task.projectName}`,`Görev: ${task.kind}`,`Durum: ${task.status}`,`Hata: ${task.error||'Program sıfır dışı çıkış koduyla kapandı.'}`,`Çıkış kodu: ${task.result?.exitCode??'bilinmiyor'}`,`Çıktı/log: ${output}`].join('\n').slice(0,24000);
     const results=await Promise.allSettled(aiConnections.map(async connection=>{
       const r=await fetch(API+'/api/ai/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({connectionId:connection.id,projectId:task.projectId,messages:[{role:'system',content:'Sen deneyimli bir yazılım hata analiz uzmanısın. Sağlanan log ve hata bilgilerini incele. Kök neden, kanıt, çözüm önerisi ve doğrulama adımlarını sırala. Dosyaları değiştirdiğini iddia etme; yalnızca öneri sun.'},{role:'user',content:detail}]})});
       const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'AI analizi başarısız.');return {label:connection.label,provider:connection.provider,content:d.message.content as string};
     }));
-    const reports=results.map((result,index)=>result.status==='fulfilled'?`### ${result.value.label} (${result.value.provider})\\n${result.value.content}`:`### ${aiConnections[index].label}\\nAnaliz alınamadı: ${result.reason instanceof Error?result.reason.message:'Bilinmeyen hata'}`);
-    setMessages(current=>[...current,`Error Center: ${task.projectName} / ${task.kind} hata analizi`,reports.join('\\n\\n')]);
+    const reports=results.map((result,index)=>result.status==='fulfilled'?`### ${result.value.label} (${result.value.provider})\n${result.value.content}`:`### ${aiConnections[index].label}\nAnaliz alınamadı: ${result.reason instanceof Error?result.reason.message:'Bilinmeyen hata'}`);
+    setMessages(current=>[...current,`Error Center: ${task.projectName} / ${task.kind} hata analizi`,reports.join('\n\n')]);
     setNotice('Hata incelemesi tamamlandı. AI raporları sağdaki sohbet paneline eklendi; kaynak dosyalara otomatik müdahale edilmedi.');
     setAiBusy(false);
   };
