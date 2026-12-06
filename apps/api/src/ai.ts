@@ -72,13 +72,16 @@ export async function executeAIWorkflow(
   if(mode==='single')return {mode,result:await executeAI(uniqueIds[0],userId,messages)};
 
   const goal=workflowGoal(messages);
-  const runIndependent=async(ids:string[],promptMessages:AIMessage[])=>{
+  type SuccessfulAgentResult={connectionId:string;ok:true;provider:string;model:string;message:{role:'assistant';content:string}};
+  type FailedAgentResult={connectionId:string;ok:false;error:string};
+  type AgentResult=SuccessfulAgentResult|FailedAgentResult;
+  const runIndependent=async(ids:string[],promptMessages:AIMessage[]):Promise<AgentResult[]>=>{
     const runs=await Promise.allSettled(ids.map(async(connectionId)=>({
       connectionId,
       result:await executeAI(connectionId,userId,promptMessages),
     })));
-    return runs.map((run,index)=>run.status==='fulfilled'
-      ?{connectionId:run.value.connectionId,ok:true,...run.value.result}
+    return runs.map((run,index):AgentResult=>run.status==='fulfilled'
+      ?{connectionId:run.value.connectionId,ok:true,provider:run.value.result.provider,model:run.value.result.model,message:run.value.result.message}
       :{connectionId:ids[index],ok:false,error:run.reason instanceof Error?run.reason.message:'AI_AGENT_FAILED'});
   };
   if(mode==='parallel'){
@@ -88,7 +91,7 @@ export async function executeAIWorkflow(
   }
   if(mode==='compare'){
     const candidates=await runIndependent(uniqueIds,messages);
-    const successful=candidates.filter((item)=>item.ok);
+    const successful=candidates.filter((item):item is SuccessfulAgentResult=>item.ok);
     if(!successful.length)throw new Error('ALL_AI_AGENTS_FAILED');
     const comparison=await executeAI(uniqueIds[0],userId,[
       systemMessage('Sen tarafsız bir teknik değerlendirme yöneticisisin. Aşağıdaki aday yanıtları doğruluk, uygulanabilirlik, güvenlik, bakım maliyeti ve kullanıcının isteğine uyum açısından karşılaştır. Hatalı varsayımları belirt, ortak noktaları çıkar ve önerdiğin yaklaşımı gerekçelendir. Dosya değiştirdiğini iddia etme.'),
@@ -107,7 +110,7 @@ export async function executeAIWorkflow(
     systemMessage('Sen çok ajanlı bir yazılım ekibinde uzman katkıcısın. Teknik liderin planına ve sana atanan göreve odaklan. Somut çözüm, örnek kod/pseudocode ve test koşulları üret. Diğer ajanların alanını tekrar etme. Dosya yazdığını iddia etme.'),
     {role:'user',content:'Kullanıcı hedefi:\n'+goal+'\n\nEkip planı:\n'+plan.message.content+'\n\nSorumluluğun: Bu plan için kendi uzmanlık katkını, uygulanabilir adımları ve riskleri hazırla.'},
   ]);
-  const successful=contributions.filter(item=>item.ok);
+  const successful=contributions.filter((item):item is SuccessfulAgentResult=>item.ok);
   if(!successful.length)throw new Error('ALL_AI_CONTRIBUTORS_FAILED');
   const synthesis=await executeAI(plannerId,userId,[
     systemMessage('Sen proje teknik liderisin. Planı ve uzman katkılarını birleştir. Çelişkileri çöz, eksikleri belirt ve uygulanabilir tek bir sonuç üret. Üretilen sonucu dosyalara yazdığını iddia etme.'),
