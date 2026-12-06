@@ -14,7 +14,7 @@ type GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBr
 type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;progress?:number;heartbeatAt?:string|null;startedAt?:string|null;finishedAt?:string|null;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;[key:string]:unknown}};
 type AIProposal={id:string;projectId:string;taskId?:string;status:'pending'|'approved'|'rejected'|'stale';summary:string;changes:{path:string;before:string;after:string}[];createdAt:string};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
-type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları';
+type Studio = 'Genel Bakış' | 'Projeler' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları';
 const studios = [
   { name: 'IDE Studio' as const, icon: Code2, desc: 'Kodla, çalıştır, hata ayıkla ve önizle.', tag: 'GELİŞTİRME' },
   { name: 'Error Center' as const, icon: Bug, desc: 'Hataları analiz et, AI ile düzelt ve yeniden test et.', tag: 'KALİTE' },
@@ -258,7 +258,7 @@ function Dashboard() {
       <button className="workspace"><span className="workspace-avatar">D</span><span><b>Kişisel çalışma alanı</b><small>Varsayılan alan</small></span><ChevronDown size={15}/></button>
       <div className="nav-caption">ÇALIŞMA ALANI</div>
       <button className={`nav-item ${active === 'Genel Bakış' ? 'selected' : ''}`} onClick={() => setActive('Genel Bakış')}><Activity size={17}/>Genel Bakış</button>
-      <button className="nav-item" onClick={() => setActive('Genel Bakış')}><FolderGit2 size={17}/>Projeler <span className="nav-number">{projects.length}</span></button>
+      <button className={`nav-item ${active === 'Projeler' ? 'selected' : ''}`} onClick={() => setActive('Projeler')}><FolderGit2 size={17}/>Projeler <span className="nav-number">{projects.length}</span></button>
       <div className="nav-caption nav-gap">STÜDYOLAR</div>
       {studios.map(studio => <button key={studio.name} className={`nav-item ${active === studio.name ? 'selected' : ''}`} onClick={() => setActive(studio.name)}><studio.icon size={17}/>{studio.name}</button>)}
       <div className="nav-caption nav-gap">YÖNETİM</div>
@@ -275,6 +275,13 @@ function Dashboard() {
       <div className="content">
         {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Bildirimi kapat"><X size={15}/></button></div>}
         <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> AI DESTEKLİ GELİŞTİRME ORTAMI</div><h1>{active === 'Genel Bakış' ? 'Geliştirme alanına hoş geldin.' : active}</h1><p>{active === 'Genel Bakış' ? 'Fikirlerini projelere dönüştür. Geliştirme araçların tek bir yerde.' : 'Çalışma alanını seç, projenin üretim sürecini yönet.'}</p></div><button className="primary-button" onClick={createProject} disabled={projectBusy}><Plus size={17}/> Yeni proje</button></section>
+        {active==='Projeler'&&<section className="project-hub">
+          <div className="project-hub-heading"><div><b><FolderGit2 size={17}/> Tüm projeler</b><p>Bu hesapta kayıtlı tüm projeler ve bağlı depolar</p></div><span>{projects.length} PROJE</span></div>
+          {projects.length===0?<div className="project-hub-empty"><b>Henüz proje oluşturulmadı</b><small>İlk projen sunucuda saklanır ve farklı cihazlardan erişilebilir.</small><button className="primary-button" onClick={createProject} disabled={projectBusy}><Plus size={14}/> Proje oluştur</button></div>:<div className="project-hub-list">{projects.map(project=><article className="project-hub-row" key={project.id}>
+            <span className="project-hub-icon"><FolderGit2 size={17}/></span><div className="project-hub-meta"><b>{project.name}</b><small>{project.githubOwner&&project.githubRepo?project.githubOwner+'/'+project.githubRepo:project.description||'Açıklama eklenmemiş'}</small><small>Oluşturulma: {new Date(project.createdAt).toLocaleDateString('tr-TR')}</small></div>
+            <div className="project-hub-actions"><button className="secondary-button" onClick={()=>{setIdeProjectId(project.id);setActive('IDE Studio');}}>IDE'yi aç</button>{project.githubAccountId&&<button className="secondary-button" disabled={githubBusy} onClick={()=>pushGithubProject(project)}>GitHub'a gönder</button>}<button className="secondary-button project-delete-button" disabled={projectBusy} onClick={()=>deleteProject(project)}><Trash2 size={13}/> Sil</button></div>
+          </article>)}</div>}
+        </section>}
         {active==='GitHub Depoları'&&<section className="github-hub">
           <div className="github-hub-heading"><div><b><Github size={18}/> GitHub depo bağlantısı</b><p>GitHub ile oturum açmadan ayrı, açık izinli depo erişimi</p></div><button className="primary-button" onClick={connectGithub}><Github size={15}/> GitHub hesabı bağla</button></div>
           <div className="github-account-list">
