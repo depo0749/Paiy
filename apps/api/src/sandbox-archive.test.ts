@@ -27,7 +27,7 @@ test('creates multiple entries with folder prefixes', () => {
   ]);
   const firstSize = Number.parseInt(archive.toString('ascii', 124, 136).replace(/\0.*$/, ''), 8);
   const secondOffset = 512 + Math.ceil(firstSize / 512) * 512;
-  assert.equal(archive.toString('ascii', secondOffset, secondOffset + 11), 'src/util.py');
+  assert.equal(archive.toString('ascii', secondOffset, secondOffset + 7), 'util.py');
   assert.equal(archive.toString('ascii', secondOffset + 345, secondOffset + 345 + 3), 'src');
 });
 
