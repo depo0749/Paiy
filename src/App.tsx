@@ -8,7 +8,7 @@ import {
 
 type Project = {id:string;name:string;description:string;repositoryUrl?:string;createdAt:string};
 type AIConnection={id:string;provider:string;label:string;model:string};
-type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;error?:string;createdAt:string};
+type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number}};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio';
 const studios = [
@@ -32,8 +32,19 @@ function Dashboard() {
   const [aiBusy,setAiBusy]=useState(false);
   const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);
   const [queueBusy,setQueueBusy]=useState(false);
+  const [ideProjectId,setIdeProjectId]=useState('');
+  const [ideRuntime,setIdeRuntime]=useState<'node'|'python'>('node');
+  const [idePath,setIdePath]=useState('main.js');
+  const [ideCode,setIdeCode]=useState('console.log("Merhaba Paiy!");\n');
+  const [ideFiles,setIdeFiles]=useState<string[]>([]);
+  const [ideBusy,setIdeBusy]=useState(false);
+  const [ideTaskId,setIdeTaskId]=useState('');
+  const [ideOutput,setIdeOutput]=useState('Henüz çalıştırma yapılmadı.');
   useEffect(()=>{let alive=true;fetch(API+'/api/projects',{credentials:'include'}).then(async r=>{if(!r.ok)throw new Error('Projeler yüklenemedi.');return r.json();}).then(d=>{if(alive)setProjects(d.projects||[]);}).catch(e=>{if(alive)setProjectError(e.message);});return()=>{alive=false;};},[]);
   useEffect(()=>{let alive=true;const load=()=>fetch(API+'/api/tasks',{credentials:'include'}).then(r=>r.ok?r.json():{tasks:[]}).then(d=>{if(alive)setCloudTasks(d.tasks||[]);}).catch(()=>{});load();const timer=window.setInterval(load,5000);return()=>{alive=false;window.clearInterval(timer);};},[]);
+  useEffect(()=>{if(!ideProjectId&&projects.length)setIdeProjectId(projects[0].id);},[projects,ideProjectId]);
+  useEffect(()=>{if(!ideProjectId)return;let alive=true;fetch(API+'/api/projects/'+ideProjectId+'/files',{credentials:'include'}).then(r=>r.ok?r.json():{files:[]}).then(d=>{if(!alive)return;const files=d.files||[];setIdeFiles(files.map((x:{path:string})=>x.path));const current=files.find((x:{path:string})=>x.path===idePath);if(current)setIdeCode(current.content);}).catch(()=>{});return()=>{alive=false;};},[ideProjectId]);
+  useEffect(()=>{if(!ideTaskId)return;const task=cloudTasks.find(t=>t.id===ideTaskId);if(!task||!task.result)return;const result=task.result;setIdeOutput('Durum: '+task.status+' | Çıkış kodu: '+String(result.exitCode??'-')+' | Süre: '+String(result.durationMs??'-')+' ms\n'+(result.stdout||'')+(result.stderr?'\n'+result.stderr:''));},[cloudTasks,ideTaskId]);
   useEffect(()=>{let alive=true;fetch(API+'/api/ai/connections',{credentials:'include'}).then(r=>r.ok?r.json():{connections:[]}).then(d=>{if(alive)setAiConnections(d.connections||[]);}).catch(()=>{});return()=>{alive=false;};},[]);
   const addAIConnection=async()=>{const provider=window.prompt('Sağlayıcı: openai, anthropic, google veya openai-compatible','openai');if(!provider||!['openai','anthropic','google','openai-compatible'].includes(provider))return;const label=window.prompt('Bağlantı adı',provider);if(!label)return;const model=window.prompt('Model adı',provider==='openai'?'gpt-4o-mini':provider==='anthropic'?'claude-3-5-sonnet-latest':provider==='google'?'gemini-2.0-flash':'model-name');if(!model)return;const apiKey=window.prompt('API anahtarı (sunucuda şifrelenerek saklanır)');if(!apiKey)return;setAiBusy(true);try{const r=await fetch(API+'/api/ai/connections',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,label,model,apiKey})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Bağlantı eklenemedi.');setAiConnections(c=>[d.connection,...c]);setNotice('AI bağlantısı güvenli şekilde kaydedildi.');}catch(e){setNotice(e instanceof Error?e.message:'AI bağlantısı eklenemedi.');}finally{setAiBusy(false);}};
   const createProject = async()=>{const name=window.prompt('Proje adı');if(!name?.trim())return;setProjectBusy(true);setProjectError('');try{const r=await fetch(API+'/api/projects',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.trim()})});const d=await r.json();if(!r.ok)throw new Error(d.error==='VALIDATION_ERROR'?'Proje bilgilerini kontrol et.':'Proje oluşturulamadı.');setProjects(p=>[d.project,...p]);setNotice('Proje başarıyla oluşturuldu.');}catch(e){setProjectError(e instanceof Error?e.message:'Sunucuya ulaşılamadı.');}finally{setProjectBusy(false);}};
@@ -44,6 +55,28 @@ function Dashboard() {
     if(!projects.length){setNotice('Arka plan görevi için önce bir proje oluşturmalısın.');return;}
     const text=prompt.trim();setQueueBusy(true);
     try{const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:projects[0].id,kind:'ai',payload:{connectionId:aiConnections[0].id,messages:[{role:'user',content:text}]}})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Görev kuyruğa alınamadı.');setCloudTasks(t=>[{id:d.task.id,projectId:projects[0].id,projectName:projects[0].name,kind:'ai',status:'queued',createdAt:new Date().toISOString()},...t]);setPrompt('');setNotice('AI görevi sunucu kuyruğuna alındı. Sunucu ve worker çalışır durumda kaldığı sürece sekmeyi kapatabilirsin.');}catch(e){setNotice(e instanceof Error?e.message:'Görev kuyruğa alınamadı.');}finally{setQueueBusy(false);}
+  };
+  const saveIdeFile=async()=>{
+    if(!ideProjectId){setNotice('Önce bir proje oluşturmalısın.');return false;}
+    if(!idePath.trim()){setNotice('Dosya yolunu yazmalısın.');return false;}
+    const r=await fetch(API+'/api/projects/'+ideProjectId+'/files',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:idePath,content:ideCode})});
+    const d=await r.json();if(!r.ok)throw new Error(d.error||'Dosya kaydedilemedi.');
+    setIdeFiles(files=>files.includes(idePath)?files:[...files,idePath].sort());setNotice('Dosya proje alanına kaydedildi.');return true;
+  };
+  const runIdeCode=async()=>{
+    if(ideBusy)return;
+    if(!ideProjectId){setNotice('IDE çalıştırması için önce bir proje oluşturmalısın.');return;}
+    setIdeBusy(true);setIdeOutput('Kod güvenli çalışma konteynerine gönderiliyor…');
+    try{
+      const saved=await fetch(API+'/api/projects/'+ideProjectId+'/files',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:idePath,content:ideCode})});
+      const sd=await saved.json();if(!saved.ok)throw new Error(sd.error||'Kaynak dosya kaydedilemedi.');
+      const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:ideProjectId,kind:'build',payload:{runtime:ideRuntime,code:ideCode}})});
+      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Çalıştırma görevi oluşturulamadı.');
+      const project=projects.find(p=>p.id===ideProjectId);
+      setIdeTaskId(d.task.id);setIdeFiles(files=>files.includes(idePath)?files:[...files,idePath].sort());
+      setCloudTasks(tasks=>[{id:d.task.id,projectId:ideProjectId,projectName:project?.name||'Proje',kind:'build',status:'queued',createdAt:new Date().toISOString()},...tasks]);
+      setIdeOutput('Görev sunucu kuyruğuna alındı. Worker sonucu bekleniyor…');
+    }catch(e){const message=e instanceof Error?e.message:'Çalıştırma başarısız.';setIdeOutput('Hata: '+message);setNotice(message);}finally{setIdeBusy(false);}
   };
   const send = async () => {
     if (!prompt.trim()||aiBusy) return;
@@ -74,6 +107,21 @@ function Dashboard() {
       <div className="content">
         {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Bildirimi kapat"><X size={15}/></button></div>}
         <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> AI DESTEKLİ GELİŞTİRME ORTAMI</div><h1>{active === 'Genel Bakış' ? 'Geliştirme alanına hoş geldin.' : active}</h1><p>{active === 'Genel Bakış' ? 'Fikirlerini projelere dönüştür. Geliştirme araçların tek bir yerde.' : 'Çalışma alanını seç, projenin üretim sürecini yönet.'}</p></div><button className="primary-button" onClick={createProject} disabled={projectBusy}><Plus size={17}/> Yeni proje</button></section>
+        {active==='IDE Studio'&&<section className="ide-workspace">
+          <div className="ide-toolbar">
+            <div><b><Code2 size={16}/> IDE Studio</b><small>Kaydedilen dosyalar ve izole kod çalıştırma</small></div>
+            <select aria-label="Proje seç" value={ideProjectId} onChange={e=>setIdeProjectId(e.target.value)}><option value="">Proje seç</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+            <select aria-label="Çalışma ortamı" value={ideRuntime} onChange={e=>{const v=e.target.value as 'node'|'python';setIdeRuntime(v);setIdePath(v==='node'?'main.js':'main.py');setIdeCode(v==='node'?'console.log("Merhaba Paiy!");\n':'print("Merhaba Paiy!")\n');}}><option value="node">Node.js 22</option><option value="python">Python 3.12</option></select>
+            <button className="secondary-button" onClick={()=>{const path=window.prompt('Yeni dosya yolu','src/main.js');if(path)setIdePath(path);}}>Yeni dosya</button>
+            <button className="secondary-button" onClick={()=>saveIdeFile().catch(e=>setNotice(e.message))}>Kaydet</button>
+            <button className="primary-button" disabled={ideBusy||!ideProjectId} onClick={runIdeCode}><Terminal size={15}/>{ideBusy?'Kuyruğa gönderiliyor':'Çalıştır ▶'}</button>
+          </div>
+          <div className="ide-body">
+            <div className="ide-explorer"><b>PROJE DOSYALARI</b>{ideFiles.length?ideFiles.map(path=><button key={path} className={path===idePath?'active-file':''} onClick={()=>{setIdePath(path);fetch(API+'/api/projects/'+ideProjectId+'/files',{credentials:'include'}).then(r=>r.json()).then(d=>{const file=(d.files||[]).find((x:{path:string})=>x.path===path);if(file)setIdeCode(file.content);});}}>{path}</button>):<small>Henüz kayıtlı dosya yok</small>}</div>
+            <div className="ide-editor-column"><div className="ide-filebar"><span>{idePath}</span><span>{ideRuntime==='node'?'JavaScript':'Python'}</span></div><textarea className="ide-code" spellCheck={false} value={ideCode} onChange={e=>setIdeCode(e.target.value)} aria-label="Kaynak kod editörü"/><div className="ide-terminal"><div><b><Terminal size={13}/> ÇALIŞTIRMA ÇIKTISI</b><small>{ideTaskId?'Görev '+ideTaskId.slice(0,8):'Beklemede'}</small></div><pre>{ideOutput}</pre></div></div>
+          </div>
+          <div className="ide-safety">Her çalıştırma yeni konteynerde yapılır · Ağ erişimi kapalı · 20 sn zaman sınırı · 256 MB bellek · Proje ana makineye mount edilmez</div>
+        </section>}
         <section className="architecture-note"><div className="note-icon"><ShieldCheck size={19}/></div><div><b>Çalışma alanı · Proje yönetimi etkin</b><p>Hesap ve proje kayıtları sunucuya bağlı. AI sağlayıcıları ve stüdyo yürütücüleri sıradaki entegrasyon aşamasındadır.</p></div><span className="version">v0.1.0</span></section>
         <section className="section"><div className="section-title"><div><h2>Geliştirme stüdyoları</h2><p>İhtiyacına uygun çalışma ortamını seç.</p></div><span>{filtered.length} STÜDYO</span></div>
           <div className="studio-grid">{filtered.map(studio => <button key={studio.name} className="studio-card" onClick={() => setActive(studio.name)}><div className="studio-card-top"><span className="studio-icon"><studio.icon size={20}/></span><small>{studio.tag}</small></div><h3>{studio.name}</h3><p>{studio.desc}</p><div className="studio-open">Çalışma alanını aç <span>↗</span></div></button>)}</div>
