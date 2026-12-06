@@ -78,6 +78,21 @@ function Dashboard() {
       setIdeOutput('Görev sunucu kuyruğuna alındı. Worker sonucu bekleniyor…');
     }catch(e){const message=e instanceof Error?e.message:'Çalıştırma başarısız.';setIdeOutput('Hata: '+message);setNotice(message);}finally{setIdeBusy(false);}
   };
+  const analyzeTaskError=async(task:CloudTask)=>{
+    if(aiBusy)return;
+    if(!aiConnections.length){setNotice('Hata analizi için önce bir AI bağlantısı ekle.');return;}
+    setAiBusy(true);setNotice('Hata kaydı bağlı AI hesaplarına gönderildi; analizler bekleniyor…');
+    const output=task.result?.stdout||'';
+    const detail=[`Proje: ${task.projectName}`,`Görev: ${task.kind}`,`Durum: ${task.status}`,`Hata: ${task.error||'Program sıfır dışı çıkış koduyla kapandı.'}`,`Çıkış kodu: ${task.result?.exitCode??'bilinmiyor'}`,`Çıktı/log: ${output}`].join('\\n').slice(0,24000);
+    const results=await Promise.allSettled(aiConnections.map(async connection=>{
+      const r=await fetch(API+'/api/ai/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({connectionId:connection.id,projectId:task.projectId,messages:[{role:'system',content:'Sen deneyimli bir yazılım hata analiz uzmanısın. Sağlanan log ve hata bilgilerini incele. Kök neden, kanıt, çözüm önerisi ve doğrulama adımlarını sırala. Dosyaları değiştirdiğini iddia etme; yalnızca öneri sun.'},{role:'user',content:detail}]})});
+      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'AI analizi başarısız.');return {label:connection.label,provider:connection.provider,content:d.message.content as string};
+    }));
+    const reports=results.map((result,index)=>result.status==='fulfilled'?`### ${result.value.label} (${result.value.provider})\\n${result.value.content}`:`### ${aiConnections[index].label}\\nAnaliz alınamadı: ${result.reason instanceof Error?result.reason.message:'Bilinmeyen hata'}`);
+    setMessages(current=>[...current,`Error Center: ${task.projectName} / ${task.kind} hata analizi`,reports.join('\\n\\n')]);
+    setNotice('Hata incelemesi tamamlandı. AI raporları sağdaki sohbet paneline eklendi; kaynak dosyalara otomatik müdahale edilmedi.');
+    setAiBusy(false);
+  };
   const send = async () => {
     if (!prompt.trim()||aiBusy) return;
     const text=prompt.trim();setMessages(current=>[...current,text]);setPrompt('');
@@ -121,6 +136,16 @@ function Dashboard() {
             <div className="ide-editor-column"><div className="ide-filebar"><span>{idePath}</span><span>{ideRuntime==='node'?'JavaScript':'Python'}</span></div><textarea className="ide-code" spellCheck={false} value={ideCode} onChange={e=>setIdeCode(e.target.value)} aria-label="Kaynak kod editörü"/><div className="ide-terminal"><div><b><Terminal size={13}/> ÇALIŞTIRMA ÇIKTISI</b><small>{ideTaskId?'Görev '+ideTaskId.slice(0,8):'Beklemede'}</small></div><pre>{ideOutput}</pre></div></div>
           </div>
           <div className="ide-safety">Her çalıştırma yeni konteynerde yapılır · Ağ erişimi kapalı · 20 sn zaman sınırı · 256 MB bellek · Proje ana makineye mount edilmez</div>
+        </section>}
+        {active==='Error Center'&&<section className="error-center">
+          <div className="error-center-heading"><div><b><Bug size={17}/> Error Center</b><p>Başarısız derleme ve çalıştırma görevlerinden hata kayıtları</p></div><span>{cloudTasks.filter(t=>t.status==='failed'||!!t.error).length} KAYIT</span></div>
+          {cloudTasks.filter(t=>t.status==='failed'||!!t.error).length===0?<div className="error-empty"><ShieldCheck size={22}/><b>Açık hata kaydı yok</b><small>IDE'de başarısız bir çalıştırma olduğunda burada listelenecek.</small></div>:cloudTasks.filter(t=>t.status==='failed'||!!t.error).map(task=><article className="error-entry" key={task.id}>
+            <div className="error-entry-top"><span className="error-severity"><Bug size={13}/> HATA</span><small>{new Date(task.createdAt).toLocaleString('tr-TR')}</small></div>
+            <b>{task.projectName} · {task.kind}</b><p>{task.error||'Çalıştırma başarısız oldu.'}</p>
+            {task.result?.stdout&&<pre>{task.result.stdout.slice(0,1800)}</pre>}
+            <button className="secondary-button" disabled={aiBusy||!aiConnections.length} onClick={()=>analyzeTaskError(task)}><Sparkles size={14}/>{aiBusy?'AI analiz yapıyor…':'Bağlı AI hesaplarıyla incele'}</button>
+          </article>)}
+          <small className="error-center-note">AI raporları öneri niteliğindedir. Bu aşamada dosyalara otomatik yazılmaz; branch, diff, onay ve yeniden test akışı henüz eklenmedi.</small>
         </section>}
         <section className="architecture-note"><div className="note-icon"><ShieldCheck size={19}/></div><div><b>Çalışma alanı · Proje yönetimi etkin</b><p>Hesap ve proje kayıtları sunucuda. AI bağlantıları ve izole Node/Python kod çalıştırma etkin; diğer stüdyo motorları aşamalı olarak eklenecek.</p></div><span className="version">v0.1.0</span></section>
         <section className="section"><div className="section-title"><div><h2>Geliştirme stüdyoları</h2><p>İhtiyacına uygun çalışma ortamını seç.</p></div><span>{filtered.length} STÜDYO</span></div>
