@@ -50,3 +50,15 @@ CREATE TABLE IF NOT EXISTS project_change_proposals (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS project_change_proposals_recent_idx ON project_change_proposals(project_id,created_at DESC);
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS progress SMALLINT NOT NULL DEFAULT 0 CHECK(progress BETWEEN 0 AND 100);
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS heartbeat_at TIMESTAMPTZ;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS finished_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS task_logs (
+  id UUID PRIMARY KEY,
+  task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  level VARCHAR(12) NOT NULL CHECK(level IN ('info','warn','error')),
+  message VARCHAR(2000) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS task_logs_recent_idx ON task_logs(task_id,created_at DESC);
