@@ -5,21 +5,9 @@ import { pool } from './db.js';
 import { connection as redis } from './queue.js';
 import { decryptSecret } from './secrets.js';
 import { normalizeProjectPath } from './project-files.js';
+import { config } from './config.js';
 
 export const githubRouter = Router();
-
-const connectCookieOptions={httpOnly:true,secure:process.env.COOKIE_SECURE==='true',sameSite:'lax' as const,path:'/api/auth/github/callback',maxAge:10*60*1000};
-
-githubRouter.get('/connect',githubRateLimit,async(_req,res)=>{
-  const clientId=process.env.GITHUB_CLIENT_ID;
-  const callback=process.env.GITHUB_CALLBACK_URL;
-  if(!clientId||!process.env.GITHUB_CLIENT_SECRET||!callback){res.status(503).json({error:'GITHUB_OAUTH_NOT_CONFIGURED'});return;}
-  const state=randomBytes(32).toString('hex');
-  await redis.set('oauth:github-connect:'+state,String(res.locals.userId),'EX',600);
-  res.cookie('paiy_github_connect_state',state,connectCookieOptions);
-  const query=new URLSearchParams({client_id:clientId,redirect_uri:callback,scope:'repo',state});
-  res.redirect('https://github.com/login/oauth/authorize?'+query.toString());
-});
 
 const githubHeaders = (token: string) => ({
   Authorization: 'Bearer ' + token,
@@ -73,6 +61,19 @@ async function githubRateLimit(req: Request, res: Response, next: NextFunction) 
     next();
   } catch (error) { next(error); }
 }
+
+const connectCookieOptions={httpOnly:true,secure:config.COOKIE_SECURE==='true',sameSite:'lax' as const,path:'/api/auth/github/callback',maxAge:10*60*1000};
+
+githubRouter.get('/connect',githubRateLimit,async(_req,res)=>{
+  const clientId=config.GITHUB_CLIENT_ID;
+  const callback=config.GITHUB_CALLBACK_URL
+  if(!clientId||!config.GITHUB_CLIENT_SECRET||!callback){res.status(503).json({error:'GITHUB_OAUTH_NOT_CONFIGURED'});return;}
+  const state=randomBytes(32).toString('hex');
+  await redis.set('oauth:github-connect:'+state,String(res.locals.userId),'EX',600);
+  res.cookie('paiy_github_connect_state',state,connectCookieOptions);
+  const query=new URLSearchParams({client_id:clientId,redirect_uri:callback,scope:'repo',state});
+  res.redirect('https://github.com/login/oauth/authorize?'+query.toString());
+});
 
 const repoNameSchema = z.string().trim().regex(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/);
 const importSchema = z.object({
