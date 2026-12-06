@@ -11,6 +11,7 @@ export type SandboxResult = {
 };
 
 const engine = config.SANDBOX_DOCKER_HOST.replace(/\/$/, '');
+const apiPrefix = '/v1.45';
 const images: Record<Runtime, string> = {
   node: 'node:22-alpine',
   python: 'python:3.12-alpine',
@@ -18,7 +19,7 @@ const images: Record<Runtime, string> = {
 const outputLimit = 64 * 1024;
 
 async function request(path: string, init: RequestInit = {}, timeoutMs = 30_000): Promise<Response> {
-  const response = await fetch(engine + path, {
+  const response = await fetch(engine + apiPrefix + path, {
     ...init,
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -30,7 +31,7 @@ async function request(path: string, init: RequestInit = {}, timeoutMs = 30_000)
 }
 
 async function ensureImage(image: string): Promise<void> {
-  const check = await fetch(engine + '/images/' + encodeURIComponent(image) + '/json', {
+  const check = await fetch(engine + apiPrefix + '/images/' + encodeURIComponent(image) + '/json', {
     signal: AbortSignal.timeout(10_000),
   });
   if (check.ok) return;
@@ -92,7 +93,7 @@ export async function executeSandbox(runtime: Runtime, code: string): Promise<Sa
     try {
       waitResponse = await request('/containers/' + Id + '/wait?condition=not-running', { method: 'POST' }, 30_000);
     } catch (error) {
-      await fetch(engine + '/containers/' + Id + '/kill?signal=KILL', { method: 'POST' }).catch(() => undefined);
+      await fetch(engine + apiPrefix + '/containers/' + Id + '/kill?signal=KILL', { method: 'POST' }).catch(() => undefined);
       throw error;
     }
     const wait = await waitResponse.json() as { StatusCode?: number };
@@ -106,6 +107,6 @@ export async function executeSandbox(runtime: Runtime, code: string): Promise<Sa
       durationMs: Date.now() - startedAt,
     };
   } finally {
-    await fetch(engine + '/containers/' + Id + '?force=true&v=true', { method: 'DELETE' }).catch(() => undefined);
+    await fetch(engine + apiPrefix + '/containers/' + Id + '?force=true&v=true', { method: 'DELETE' }).catch(() => undefined);
   }
 }
