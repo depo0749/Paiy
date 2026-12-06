@@ -14,7 +14,9 @@
     "typescript": "latest",
     "react": "latest",
     "react-dom": "latest",
-    "lucide-react": "^0.468.0"
+    "lucide-react": "^0.468.0",
+    "@monaco-editor/react": "^4.7.0",
+    "monaco-editor": "^0.58.0"
   },
   "devDependencies": {
     "@types/react": "latest",
