@@ -18,6 +18,8 @@ All other /api routes require a session. Project listing/creation and task acces
 - POST /api/tasks: { "projectId": "<uuid>", "kind": "build", "payload": {} }
 - GET /api/tasks/:id
 The Redis/BullMQ worker retains retries and stalled-job recovery. Duplicate deliveries use an atomic database claim, so only one worker can execute a task at a time; a running task may be reclaimed only after its heartbeat is stale. Manual retry is restricted to failed tasks, capped at six total attempts and ten manual retries per account per hour. AI background tasks use a single attempt to avoid duplicate paid provider requests; code builds/tests use bounded retries. Jobs for Unity/Minecraft/Game have no executor yet and are marked `blocked` without retry loops. AI tasks use the selected owner's encrypted provider connection. Build/test tasks execute multi-file JavaScript (Node 22) or Python 3.12 projects in short-lived isolated containers.
+- GET /api/projects/:id/chat: load the project's last 200 persisted chat messages.
+- POST /api/projects/:id/chat/messages: { "role": "user|assistant", "content": "...", "connectionId": "optional owned AI connection UUID" } saves a project chat message. Project chat is shared across the user's devices; queued AI task prompts and completed AI results are linked to the same conversation.
 - GET /api/projects/:id/files: list the owner's project source files.
 - GET /api/projects/:id/file-versions?path=src/main.js: list the last 50 revisions.
 - POST /api/projects/:id/files/restore: { "path": "src/main.js", "revision": 3 } restores a revision by creating a new revision; later revisions are preserved.
