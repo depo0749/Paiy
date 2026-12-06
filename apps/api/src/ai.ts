@@ -1,5 +1,5 @@
 import {Router} from 'express';
-import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {pool} from './db.js';
 import {config} from './config.js';
@@ -18,9 +18,7 @@ async function aiChatRateLimit(req:import('express').Request,res:import('express
     next();
   }catch(e){next(e);}
 }
-const key=createHash('sha256').update(config.ENCRYPTION_KEY).digest();
-function encrypt(value:string){const iv=randomBytes(12);const cipher=createCipheriv('aes-256-gcm',key,iv);const body=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return [iv.toString('base64'),cipher.getAuthTag().toString('base64'),body.toString('base64')].join('.');}
-function decrypt(value:string){const [iv,tag,body]=value.split('.');if(!iv||!tag||!body)throw new Error('Stored AI credential is malformed');const decipher=createDecipheriv('aes-256-gcm',key,Buffer.from(iv,'base64'));decipher.setAuthTag(Buffer.from(tag,'base64'));return Buffer.concat([decipher.update(Buffer.from(body,'base64')),decipher.final()]).toString('utf8');}
+import { encryptSecret, decryptSecret } from './secrets.js';
 const user=(res:any)=>res.locals.userId as string;
 const messageSchema=z.object({role:z.enum(['system','user','assistant']),content:z.string().min(1).max(30000)});
 export type AIMessage=z.infer<typeof messageSchema>;
@@ -28,7 +26,7 @@ export type AIMessage=z.infer<typeof messageSchema>;
 export async function executeAI(connectionId:string,userId:string,messages:AIMessage[]){
   const owned=await pool.query('SELECT id,provider,model,base_url,encrypted_api_key FROM ai_connections WHERE id=$1 AND user_id=$2',[connectionId,userId]);
   if(!owned.rowCount)throw new Error('AI_CONNECTION_NOT_FOUND');
-  const c=owned.rows[0];const secret=decrypt(c.encrypted_api_key);
+  const c=owned.rows[0];const secret=decryptSecret(c.encrypted_api_key);
   const headers:Record<string,string>={'Content-Type':'application/json'};let url='',body:any={};
   if(c.provider==='anthropic'){url=c.base_url.replace(/\/$/,'')+'/v1/messages';headers['x-api-key']=secret;headers['anthropic-version']='2023-06-01';body={model:c.model,max_tokens:2048,messages:messages.filter(m=>m.role!=='system'),system:messages.find(m=>m.role==='system')?.content};}
   else if(c.provider==='google'){url=c.base_url.replace(/\/$/,'')+'/v1beta/models/'+encodeURIComponent(c.model)+':generateContent';headers['x-goog-api-key']=secret;body={contents:messages.filter(m=>m.role!=='system').map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]})),...(messages.find(m=>m.role==='system')?{systemInstruction:{parts:[{text:messages.find(m=>m.role==='system')!.content}]}}:{})};}
@@ -49,7 +47,7 @@ export async function executeAI(connectionId:string,userId:string,messages:AIMes
 
 const connectionInput=z.object({provider:z.enum(['openai','anthropic','google','openai-compatible']),label:z.string().trim().min(1).max(80),apiKey:z.string().min(8).max(500),model:z.string().trim().min(1).max(160),baseUrl:z.string().url().optional()});
 aiRouter.get('/connections',async(req,res,next)=>{try{const q=await pool.query('SELECT id,provider,label,model,base_url AS "baseUrl",created_at AS "createdAt" FROM ai_connections WHERE user_id=$1 ORDER BY created_at DESC',[user(req)]);res.json({connections:q.rows});}catch(e){next(e);}});
-aiRouter.post('/connections',async(req,res,next)=>{const p=connectionInput.safeParse(req.body);if(!p.success){res.status(400).json({error:'VALIDATION_ERROR',details:p.error.flatten()});return;}try{const v=p.data;const base=v.baseUrl??(v.provider==='openai'?'https://api.openai.com/v1':v.provider==='anthropic'?'https://api.anthropic.com':v.provider==='google'?'https://generativelanguage.googleapis.com':'');if(v.provider==='openai-compatible'&&!v.baseUrl){res.status(400).json({error:'BASE_URL_REQUIRED'});return;}if(v.provider!=='openai-compatible'&&v.baseUrl){res.status(400).json({error:'CUSTOM_BASE_URL_NOT_ALLOWED'});return;}if(!base.startsWith('https://')){res.status(400).json({error:'HTTPS_REQUIRED'});return;}if(v.provider==='openai-compatible'&&!isSafeCompatibleBaseUrl(base)){res.status(400).json({error:'UNSAFE_OPENAI_COMPATIBLE_URL'});return;}const q=await pool.query('INSERT INTO ai_connections(id,user_id,provider,label,model,base_url,encrypted_api_key) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,provider,label,model,base_url AS "baseUrl",created_at AS "createdAt"',[randomUUID(),user(req),v.provider,v.label,v.model,base,encrypt(v.apiKey)]);res.status(201).json({connection:q.rows[0]});}catch(e){next(e);}});
+aiRouter.post('/connections',async(req,res,next)=>{const p=connectionInput.safeParse(req.body);if(!p.success){res.status(400).json({error:'VALIDATION_ERROR',details:p.error.flatten()});return;}try{const v=p.data;const base=v.baseUrl??(v.provider==='openai'?'https://api.openai.com/v1':v.provider==='anthropic'?'https://api.anthropic.com':v.provider==='google'?'https://generativelanguage.googleapis.com':'');if(v.provider==='openai-compatible'&&!v.baseUrl){res.status(400).json({error:'BASE_URL_REQUIRED'});return;}if(v.provider!=='openai-compatible'&&v.baseUrl){res.status(400).json({error:'CUSTOM_BASE_URL_NOT_ALLOWED'});return;}if(!base.startsWith('https://')){res.status(400).json({error:'HTTPS_REQUIRED'});return;}if(v.provider==='openai-compatible'&&!isSafeCompatibleBaseUrl(base)){res.status(400).json({error:'UNSAFE_OPENAI_COMPATIBLE_URL'});return;}const q=await pool.query('INSERT INTO ai_connections(id,user_id,provider,label,model,base_url,encrypted_api_key) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,provider,label,model,base_url AS "baseUrl",created_at AS "createdAt"',[randomUUID(),user(req),v.provider,v.label,v.model,base,encryptSecret(v.apiKey)]);res.status(201).json({connection:q.rows[0]});}catch(e){next(e);}});
 aiRouter.delete('/connections/:id',async(req,res,next)=>{try{const q=await pool.query('DELETE FROM ai_connections WHERE id=$1 AND user_id=$2',[req.params.id,user(req)]);if(!q.rowCount){res.status(404).json({error:'CONNECTION_NOT_FOUND'});return;}res.status(204).end();}catch(e){next(e);}});
 const chatInput=z.object({connectionId:z.string().uuid(),messages:z.array(messageSchema).min(1).max(40),projectId:z.string().uuid().optional()});
 aiRouter.post('/chat',aiChatRateLimit,async(req,res,next)=>{const p=chatInput.safeParse(req.body);if(!p.success){res.status(400).json({error:'VALIDATION_ERROR',details:p.error.flatten()});return;}try{if(p.data.projectId){const project=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[p.data.projectId,user(req)]);if(!project.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}}const result=await executeAI(p.data.connectionId,user(req),p.data.messages);res.json(result);}catch(e){const message=e instanceof Error?e.message:'AI_REQUEST_FAILED';if(message==='AI_CONNECTION_NOT_FOUND'){res.status(404).json({error:message});return;}if(message.startsWith('PROVIDER_ERROR')){res.status(502).json({error:'PROVIDER_ERROR',message});return;}if(e instanceof Error&&e.name==='TimeoutError'){res.status(504).json({error:'PROVIDER_TIMEOUT'});return;}next(e);}});
