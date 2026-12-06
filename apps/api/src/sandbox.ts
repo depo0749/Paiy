@@ -92,7 +92,7 @@ export async function executeSandbox(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       Image: image,
-      User: '65534:65534',
+      User: '0:0',
       WorkingDir: '/workspace',
       Env: ['HOME=/tmp', 'PYTHONDONTWRITEBYTECODE=1'],
       Cmd: ['sh', '-lc', 'sleep 60'],
@@ -110,7 +110,6 @@ export async function executeSandbox(
         SecurityOpt: ['no-new-privileges:true'],
         Tmpfs: {
           '/tmp': 'rw,noexec,nosuid,nodev,size=16777216,mode=1777',
-          '/workspace': 'rw,noexec,nosuid,nodev,size=12582912,mode=1777',
         },
         LogConfig: { Type: 'json-file', Config: { 'max-size': '1m', 'max-file': '1' } },
       },
@@ -121,29 +120,57 @@ export async function executeSandbox(
   if (!Id) throw new Error('SANDBOX_CONTAINER_CREATE_FAILED');
 
   try {
-    // Start first so Docker mounts the writable, size-limited tmpfs.
-    // Upload into that live workspace, then launch code with a separate
-    // unprivileged Docker Exec process. This avoids a race between archive
-    // extraction and the container entrypoint.
+    // Upload project data to the disposable container layer first. The
+    // project itself is never executed from that layer: a root-owned setup
+    // exec copies it to the size-limited /tmp tmpfs and drops ownership to
+    // uid 65534 before untrusted code is launched.
     await request('/containers/' + Id + '/start', { method: 'POST' }, 10_000);
     await request('/containers/' + Id + '/archive?path=%2Fworkspace', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/x-tar', 'Content-Length': String(archive.byteLength) },
       body: new Uint8Array(archive),
     }, 30_000);
-    const check = await request('/containers/' + Id + '/archive?path=' + encodeURIComponent('/workspace/' + safeEntrypoint), {
+    const sourceCheck = await request('/containers/' + Id + '/archive?path=' + encodeURIComponent('/workspace/' + safeEntrypoint), {
       method: 'GET',
     }, 10_000);
-    await check.arrayBuffer();
+    await sourceCheck.arrayBuffer();
+
+    const prepareCreated = await request('/containers/' + Id + '/exec', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        User: '0:0',
+        WorkingDir: '/workspace',
+        AttachStdout: true,
+        AttachStderr: true,
+        Tty: true,
+        Cmd: ['sh', '-lc', 'mkdir -p /tmp/paiy-workspace && cp -a /workspace/. /tmp/paiy-workspace/ && chown -R 65534:65534 /tmp/paiy-workspace && chmod -R u+rwX,go+rX /tmp/paiy-workspace'],
+      }),
+    });
+    const prepare = await prepareCreated.json() as { Id?: string };
+    if (!prepare.Id) throw new Error('SANDBOX_WORKSPACE_PREPARE_CREATE_FAILED');
+    const prepareStarted = await request('/exec/' + prepare.Id + '/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ Detach: false, Tty: true }),
+    }, 10_000);
+    await prepareStarted.text();
+    const prepareInfo = await (await request('/exec/' + prepare.Id + '/json', {}, 10_000)).json() as { ExitCode?: number | null; Running?: boolean };
+    if (prepareInfo.Running || prepareInfo.ExitCode !== 0) {
+      throw new Error('SANDBOX_WORKSPACE_PREPARE_FAILED:' + String(prepareInfo.ExitCode));
+    }
 
     const execCreated = await request('/containers/' + Id + '/exec', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        User: '65534:65534',
+        WorkingDir: '/tmp/paiy-workspace',
+        Env: ['HOME=/tmp', 'PYTHONDONTWRITEBYTECODE=1'],
         AttachStdout: true,
         AttachStderr: true,
         Tty: true,
-        Cmd: ['timeout', '-s', 'KILL', '20s', executable, '/workspace/' + safeEntrypoint],
+        Cmd: ['timeout', '-s', 'KILL', '20s', executable, '/tmp/paiy-workspace/' + safeEntrypoint],
       }),
     });
     const exec = await execCreated.json() as { Id?: string };
