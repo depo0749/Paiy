@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 
 type Project = {id:string;name:string;description:string;repositoryUrl?:string;githubAccountId?:string|null;githubOwner?:string|null;githubRepo?:string|null;githubBranch?:string|null;githubCommitSha?:string|null;createdAt:string};
-type AIConnection={id:string;provider:string;label:string;model:string};\ntype GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};\ntype GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
+type AIConnection={id:string;provider:string;label:string;model:string};
+type GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};\ntype GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
 type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number}};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları';
@@ -27,7 +28,11 @@ function Dashboard() {
   const [notice, setNotice] = useState('');
   const [projects,setProjects] = useState<Project[]>([]);
   const [projectBusy,setProjectBusy] = useState(false);
-  const [projectError,setProjectError] = useState('');\n  const [githubAccounts,setGithubAccounts]=useState<GithubAccount[]>([]);\n  const [githubAccountId,setGithubAccountId]=useState('');\n  const [githubRepos,setGithubRepos]=useState<GithubRepo[]>([]);\n  const [githubBusy,setGithubBusy]=useState(false);
+  const [projectError,setProjectError] = useState('');
+  const [githubAccounts,setGithubAccounts]=useState<GithubAccount[]>([]);
+  const [githubAccountId,setGithubAccountId]=useState('');
+  const [githubRepos,setGithubRepos]=useState<GithubRepo[]>([]);
+  const [githubBusy,setGithubBusy]=useState(false);
   const [aiConnections,setAiConnections]=useState<AIConnection[]>([]);
   const [aiBusy,setAiBusy]=useState(false);
   const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);
