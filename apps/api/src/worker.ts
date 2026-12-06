@@ -18,20 +18,31 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
     [taskId, projectId],
   );
   if (!task.rowCount) throw new Error('TASK_NOT_FOUND');
-  if (task.rows[0].status === 'completed' || task.rows[0].status === 'failed' || task.rows[0].status === 'blocked' || task.rows[0].status === 'queue_error') {
+  if (['completed','failed','blocked','queue_error'].includes(task.rows[0].status)) {
     return { alreadyFinalized: true, status: task.rows[0].status };
   }
   if (!['ai','build','test'].includes(task.rows[0].kind)) {
     const reason = 'EXECUTOR_NOT_CONFIGURED:' + task.rows[0].kind;
-    await pool.query("UPDATE tasks SET status='blocked',error=$1,progress=100,finished_at=NOW(),heartbeat_at=NOW(),updated_at=NOW() WHERE id=$2", [reason, taskId]);
-    await writeTaskLog(taskId,'warn','Yürütücü henüz kurulmadı; görev blocked durumuna alındı.');
-    return { status: 'blocked', reason };
+    const blocked = await pool.query(
+      "UPDATE tasks SET status='blocked',error=$1,progress=100,finished_at=NOW(),heartbeat_at=NOW(),updated_at=NOW() WHERE id=$2 AND status='queued' RETURNING id",
+      [reason, taskId],
+    );
+    if (blocked.rowCount) await writeTaskLog(taskId,'warn','Yürütücü henüz kurulmadı; görev blocked durumuna alındı.');
+    return { status: blocked.rowCount ? 'blocked' : 'already_claimed', reason };
   }
-  const resumed=task.rows[0].status==='running';
-  await pool.query(
-    "UPDATE tasks SET status='running',attempts=attempts+1,error=NULL,started_at=COALESCE(started_at,NOW()),heartbeat_at=NOW(),progress=GREATEST(progress,1),finished_at=NULL,updated_at=NOW() WHERE id=$1",
-    [taskId],
+
+  // Claim a queued task once. A running task can only be reclaimed after its
+  // heartbeat expires, preventing duplicate BullMQ deliveries from invoking
+  // paid AI APIs or executing the same user code concurrently.
+  const claim = await pool.query(
+    "UPDATE tasks SET status='running',attempts=attempts+1,error=NULL,started_at=COALESCE(started_at,NOW()),heartbeat_at=NOW(),progress=GREATEST(progress,1),finished_at=NULL,updated_at=NOW() WHERE id=$1 AND project_id=$2 AND (status='queued' OR (status='running' AND (heartbeat_at IS NULL OR heartbeat_at<NOW()-INTERVAL '25 seconds'))) RETURNING checkpoint,attempts",
+    [taskId, projectId],
   );
+  if (!claim.rowCount) {
+    const current = await pool.query('SELECT status,heartbeat_at FROM tasks WHERE id=$1 AND project_id=$2',[taskId,projectId]);
+    return { alreadyClaimed: true, status: current.rows[0]?.status ?? 'missing' };
+  }
+  const resumed=task.rows[0].status==='running' || Object.keys((claim.rows[0].checkpoint ?? {}) as Record<string,unknown>).length>0;
   await writeTaskLog(taskId,'info',resumed?'Worker görevi yeniden teslim aldı; kalıcı proje dosyaları korunuyor.':'Worker görevi başlattı.');
   const heartbeatTimer=setInterval(()=>{pool.query('UPDATE tasks SET heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1 AND status=\'running\'',[taskId]).catch(error=>console.error('Task heartbeat failed:',taskId,error));},15_000);
   heartbeatTimer.unref();
@@ -55,7 +66,7 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
       });
       await pool.query('UPDATE tasks SET progress=10,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
       await writeTaskLog(taskId,'info',`AI ${mode} akışı başlatıldı; ${connectionIds.length} ajan seçildi.`);
-      const checkpoint=(task.rows[0].checkpoint&&typeof task.rows[0].checkpoint==='object'?task.rows[0].checkpoint:{}) as Record<string,unknown>;
+      const checkpoint=(claim.rows[0].checkpoint&&typeof claim.rows[0].checkpoint==='object'?claim.rows[0].checkpoint:{}) as Record<string,unknown>;
       output = await executeAIWorkflow(connectionIds, task.rows[0].owner_id, messages, mode, checkpoint, async(key,value)=>{
         await pool.query(
           "UPDATE tasks SET checkpoint=COALESCE(checkpoint,'{}'::jsonb)||jsonb_build_object($2::text,$3::jsonb),progress=LEAST(95,GREATEST(progress+5,10)),heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1",
