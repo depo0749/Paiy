@@ -255,6 +255,15 @@ githubRouter.post('/projects/:id/push', githubRateLimit, async (req, res, next) 
     const { data: repositoryInfo } = await getRepository(token, owner + '/' + repo);
     if (!repositoryInfo.permissions?.push) { res.status(403).json({ error: 'GITHUB_REPOSITORY_PUSH_PERMISSION_REQUIRED' }); return; }
     const { commitSha: parentSha, treeSha: baseTree } = await resolveBranch(token, owner, repo, branch);
+    if (project.github_commit_sha && project.github_commit_sha !== parentSha) {
+      res.status(409).json({
+        error: 'GITHUB_REMOTE_BRANCH_CHANGED',
+        expectedCommit: project.github_commit_sha,
+        actualCommit: parentSha,
+        message: 'GitHub branch, proje içe aktarıldıktan veya son push işleminden sonra değişmiş. Uzak değişiklikleri içe aktarıp karşılaştırmadan push yapılmadı.',
+      });
+      return;
+    }
     const fileRows = await pool.query('SELECT path,content FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 300', [project.id]);
     if (!fileRows.rowCount) { res.status(400).json({ error: 'PROJECT_HAS_NO_FILES' }); return; }
 
