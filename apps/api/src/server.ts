@@ -31,8 +31,8 @@ app.put('/api/projects/:id/files',async(req,res,next)=>{const parsed=fileInput.s
  try{
   const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
   if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
-  const usage=await pool.query('SELECT COUNT(*)::int AS count,COALESCE(SUM(OCTET_LENGTH(content)),0)::int AS bytes,BOOL_OR(path=$2) AS exists FROM project_files WHERE project_id=$1',[req.params.id,path]);
-  if(!usage.rows[0].exists&&(usage.rows[0].count>=300||usage.rows[0].bytes+Buffer.byteLength(parsed.data.content,'utf8')>5*1024*1024)){res.status(413).json({error:'PROJECT_FILE_QUOTA_EXCEEDED'});return;}
+  const usage=await pool.query('SELECT COUNT(*)::int AS count,COALESCE(SUM(OCTET_LENGTH(content)),0)::int AS bytes,BOOL_OR(path=$2) AS has_path FROM project_files WHERE project_id=$1',[req.params.id,path]);
+  if(!usage.rows[0].has_path&&(usage.rows[0].count>=300||usage.rows[0].bytes+Buffer.byteLength(parsed.data.content,'utf8')>5*1024*1024)){res.status(413).json({error:'PROJECT_FILE_QUOTA_EXCEEDED'});return;}
   const q=await pool.query('INSERT INTO project_files(id,project_id,path,content) VALUES($1,$2,$3,$4) ON CONFLICT(project_id,path) DO UPDATE SET content=EXCLUDED.content,updated_at=NOW() RETURNING path,content,updated_at AS "updatedAt"',[randomUUID(),req.params.id,path,parsed.data.content]);
   res.json({file:q.rows[0]});
  }catch(e){next(e);}});
