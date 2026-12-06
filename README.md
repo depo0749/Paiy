@@ -18,7 +18,7 @@ AI destekli modüler geliştirme platformu. Ortak hesap, proje, AI bağlantılar
 
 Her çalıştırma yeni geçici konteynerde yürütülür. Varsayılan kısıtlar: 20 saniye, 256 MiB, 1 CPU, 64 süreç; salt okunur kök dosya sistemi; ağ kapalı; Linux capability'leri kaldırılmış ve no-new-privileges. Proje dosyaları konteynere tar arşiviyle geçici aktarılır; host dizini mount edilmez ve proje koduna Docker yönetim API'si verilmez.
 
-Worker yalnızca özel Compose sandbox ağı üzerinden rootless Docker engine'e erişir. Rootless DinD dış konteynerde privileged gerektirdiği için bu yerel geliştirme düzenini doğrudan internete açık üretim sunucusu olarak kullanmayın. Üretimde sandbox engine'i ayrı VM/host üzerinde çalıştırın ve host cgroup v2/systemd yapılandırmasında kaynak limitlerini doğrulayın.
+Worker yalnızca özel kontrol ağı üzerinden rootless Docker engine'e erişir; engine'in internet çıkışı yalnızca Node/Python runtime imajlarını çekmek için ayrı bir ağda bulunur. Çalışan proje konteynerlerinin ağı kapalıdır. Rootless DinD dış konteynerde privileged gerektirdiği için bu yerel geliştirme düzenini doğrudan internete açık üretim sunucusu olarak kullanmayın. Üretimde sandbox engine'i ayrı VM/host üzerinde çalıştırın ve host cgroup v2/systemd yapılandırmasında kaynak limitlerini doğrulayın.
 
 Sandbox ağı kapalı olduğundan npm/pip paket indirme şu an yapılmaz. Node/Python standart kütüphaneleri ve kaydedilmiş proje dosyaları kullanılabilir.
 
