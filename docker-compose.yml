@@ -33,6 +33,7 @@ services:
     command: sh -c "npm install && npm run dev"
     volumes:
       - .:/workspace
+      - api_node_modules:/workspace/apps/api/node_modules
     env_file: .env
     environment:
       DATABASE_URL: postgres://devplatform:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/devplatform
@@ -52,6 +53,7 @@ services:
     command: sh -c "npm install && npm run worker"
     volumes:
       - .:/workspace
+      - worker_node_modules:/workspace/apps/api/node_modules
     env_file: .env
     environment:
       DATABASE_URL: postgres://devplatform:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/devplatform
@@ -94,6 +96,8 @@ volumes:
   postgres_data:
   redis_data:
   sandbox_data:
+  api_node_modules:
+  worker_node_modules:
 
 networks:
   sandbox-control:
