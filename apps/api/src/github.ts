@@ -64,7 +64,8 @@ async function githubRateLimit(req: Request, res: Response, next: NextFunction) 
 
 const connectCookieOptions={httpOnly:true,secure:config.COOKIE_SECURE==='true',sameSite:'lax' as const,path:'/api/auth/github/callback',maxAge:10*60*1000};
 
-githubRouter.get('/connect',githubRateLimit,async(_req,res)=>{
+githubRouter.get('/connect',githubRateLimit,async(req,res)=>{
+  if(req.get('sec-fetch-site')==='cross-site'){res.status(403).json({error:'CROSS_SITE_GITHUB_CONNECT_REJECTED'});return;}
   const clientId=config.GITHUB_CLIENT_ID;
   const callback=config.GITHUB_CALLBACK_URL
   if(!clientId||!config.GITHUB_CLIENT_SECRET||!callback){res.status(503).json({error:'GITHUB_OAUTH_NOT_CONFIGURED'});return;}
@@ -128,9 +129,23 @@ githubRouter.get('/accounts', githubRateLimit, async (_req, res, next) => {
 
 githubRouter.delete('/accounts/:id', githubRateLimit, async (req, res, next) => {
   try {
-    const result = await pool.query('DELETE FROM github_accounts WHERE id=$1 AND user_id=$2', [req.params.id, res.locals.userId]);
-    if (!result.rowCount) { res.status(404).json({ error: 'GITHUB_ACCOUNT_NOT_FOUND' }); return; }
-    res.status(204).end();
+    const accountResult = await pool.query('SELECT encrypted_access_token FROM github_accounts WHERE id=$1 AND user_id=$2', [req.params.id, res.locals.userId]);
+    if (!accountResult.rowCount) { res.status(404).json({ error: 'GITHUB_ACCOUNT_NOT_FOUND' }); return; }
+    let remoteRevoked=false;
+    if(config.GITHUB_CLIENT_ID&&config.GITHUB_CLIENT_SECRET){
+      try{
+        const basic=Buffer.from(config.GITHUB_CLIENT_ID+':'+config.GITHUB_CLIENT_SECRET).toString('base64');
+        const revoke=await fetch('https://api.github.com/applications/'+encodeURIComponent(config.GITHUB_CLIENT_ID)+'/grant',{
+          method:'DELETE',
+          headers:{Authorization:'Basic '+basic,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'},
+          body:JSON.stringify({access_token:decryptSecret(accountResult.rows[0].encrypted_access_token)}),
+          redirect:'error',signal:AbortSignal.timeout(15000),
+        });
+        remoteRevoked=revoke.ok||revoke.status===204;
+      }catch{remoteRevoked=false;}
+    }
+    await pool.query('DELETE FROM github_accounts WHERE id=$1 AND user_id=$2', [req.params.id, res.locals.userId]);
+    res.json({removed:true,remoteRevoked});
   } catch (error) { next(error); }
 });
 
