@@ -61,45 +61,68 @@ export async function executeAIWorkflow(
   userId:string,
   messages:AIMessage[],
   mode:AIWorkflowMode,
+  savedCheckpoint:Record<string,unknown>={},
+  onCheckpoint?:(key:string,value:unknown)=>Promise<void>,
 ):Promise<unknown>{
   const validationError=validateAIWorkflowSelection(connectionIds,mode);
   if(validationError)throw new Error(validationError);
   const uniqueIds=[...connectionIds];
   const accessible=await pool.query('SELECT id FROM ai_connections WHERE user_id=$1 AND id=ANY($2::uuid[])',[userId,uniqueIds]);
   if(accessible.rowCount!==uniqueIds.length)throw new Error('AI_CONNECTION_NOT_FOUND');
-  if(mode==='single')return {mode,result:await executeAI(uniqueIds[0],userId,messages)};
+  const checkpoint={...savedCheckpoint};
+  type AIResponse=Awaited<ReturnType<typeof executeAI>>;
+  const readCheckpoint=(key:string):AIResponse|null=>{
+    const value=checkpoint[key] as AIResponse|undefined;
+    return value&&typeof value==='object'&&typeof value.provider==='string'&&typeof value.model==='string'&&value.message&&typeof value.message.content==='string'?value:null;
+  };
+  const saveCheckpoint=async(key:string,value:AIResponse)=>{
+    checkpoint[key]=value;
+    await onCheckpoint?.(key,value);
+  };
+  const executeOrResume=async(key:string,connectionId:string,promptMessages:AIMessage[]):Promise<AIResponse>=>{
+    const saved=readCheckpoint(key);
+    if(saved)return saved;
+    const result=await executeAI(connectionId,userId,promptMessages);
+    await saveCheckpoint(key,result);
+    return result;
+  };
+  if(mode==='single'){
+    const result=await executeOrResume('single',uniqueIds[0],messages);
+    return {mode,result};
+  }
 
   const goal=workflowGoal(messages);
   type SuccessfulAgentResult={connectionId:string;ok:true;provider:string;model:string;message:{role:'assistant';content:string}};
   type FailedAgentResult={connectionId:string;ok:false;error:string};
   type AgentResult=SuccessfulAgentResult|FailedAgentResult;
-  const runIndependent=async(ids:string[],promptMessages:AIMessage[]):Promise<AgentResult[]>=>{
+  const runIndependent=async(ids:string[],promptMessages:AIMessage[],prefix:string):Promise<AgentResult[]>=>{
     const runs=await Promise.allSettled(ids.map(async(connectionId)=>({
       connectionId,
-      result:await executeAI(connectionId,userId,promptMessages),
+      result:await executeOrResume(prefix+connectionId,connectionId,promptMessages),
     })));
     return runs.map((run,index):AgentResult=>run.status==='fulfilled'
       ?{connectionId:run.value.connectionId,ok:true,provider:run.value.result.provider,model:run.value.result.model,message:run.value.result.message}
       :{connectionId:ids[index],ok:false,error:run.reason instanceof Error?run.reason.message:'AI_AGENT_FAILED'});
   };
   if(mode==='parallel'){
-    const agents=await runIndependent(uniqueIds,messages);
+    const agents=await runIndependent(uniqueIds,messages,'parallel:');
     if(agents.every(agent=>!agent.ok))throw new Error('ALL_AI_AGENTS_FAILED');
     return {mode,goal,agents};
   }
   if(mode==='compare'){
-    const candidates=await runIndependent(uniqueIds,messages);
+    const candidates=await runIndependent(uniqueIds,messages,'compare:candidate:');
     const successful=candidates.filter((item):item is SuccessfulAgentResult=>item.ok);
     if(!successful.length)throw new Error('ALL_AI_AGENTS_FAILED');
-    const comparison=await executeAI(uniqueIds[0],userId,[
+    const evaluatorPrompt:AIMessage[]=[
       systemMessage('Sen tarafsız bir teknik değerlendirme yöneticisisin. Aşağıdaki aday yanıtları doğruluk, uygulanabilirlik, güvenlik, bakım maliyeti ve kullanıcının isteğine uyum açısından karşılaştır. Hatalı varsayımları belirt, ortak noktaları çıkar ve önerdiğin yaklaşımı gerekçelendir. Dosya değiştirdiğini iddia etme.'),
       {role:'user',content:'Kullanıcı isteği:\n'+goal+'\n\nAday yanıtlar:\n'+JSON.stringify(successful.map((item,index)=>({candidate:index+1,connectionId:item.connectionId,provider:item.provider,model:item.model,content:item.message.content.slice(0,10000)})))},
-    ]);
+    ];
+    const comparison=await executeOrResume('compare:evaluator',uniqueIds[0],evaluatorPrompt);
     return {mode,goal,candidates,comparison};
   }
 
   const plannerId=uniqueIds[0];
-  const plan=await executeAI(plannerId,userId,[
+  const plan=await executeOrResume('team:plan',plannerId,[
     systemMessage('Sen çok ajanlı yazılım ekibinin teknik liderisin. İsteği en fazla dört bağımsız uzman görevine ayır. Dosya çakışmalarını önleyecek rol ve sorumlulukları tarif et. Plan, kabul koşulları ve riskleri belirt. Kod yazdığını veya dosya değiştirdiğini iddia etme.'),
     {role:'user',content:goal},
   ]);
@@ -107,10 +130,10 @@ export async function executeAIWorkflow(
   const contributions=await runIndependent(contributorIds,[
     systemMessage('Sen çok ajanlı bir yazılım ekibinde uzman katkıcısın. Teknik liderin planına ve sana atanan göreve odaklan. Somut çözüm, örnek kod/pseudocode ve test koşulları üret. Diğer ajanların alanını tekrar etme. Dosya yazdığını iddia etme.'),
     {role:'user',content:'Kullanıcı hedefi:\n'+goal+'\n\nEkip planı:\n'+plan.message.content+'\n\nSorumluluğun: Bu plan için kendi uzmanlık katkını, uygulanabilir adımları ve riskleri hazırla.'},
-  ]);
+  ],'team:contributor:');
   const successful=contributions.filter((item):item is SuccessfulAgentResult=>item.ok);
   if(!successful.length)throw new Error('ALL_AI_CONTRIBUTORS_FAILED');
-  const synthesis=await executeAI(plannerId,userId,[
+  const synthesis=await executeOrResume('team:synthesis',plannerId,[
     systemMessage('Sen proje teknik liderisin. Planı ve uzman katkılarını birleştir. Çelişkileri çöz, eksikleri belirt ve uygulanabilir tek bir sonuç üret. Üretilen sonucu dosyalara yazdığını iddia etme.'),
     {role:'user',content:'Hedef:\n'+goal+'\n\nPlan:\n'+plan.message.content+'\n\nKatkılar:\n'+JSON.stringify(successful.map(item=>({connectionId:item.connectionId,provider:item.provider,model:item.model,content:item.message.content.slice(0,10000)})))},
   ]);
