@@ -252,6 +252,8 @@ githubRouter.post('/projects/:id/push', githubRateLimit, async (req, res, next) 
     const owner = project.github_owner as string;
     const repo = project.github_repo as string;
     const branch = project.github_branch as string;
+    const { data: repositoryInfo } = await getRepository(token, owner + '/' + repo);
+    if (!repositoryInfo.permissions?.push) { res.status(403).json({ error: 'GITHUB_REPOSITORY_PUSH_PERMISSION_REQUIRED' }); return; }
     const { commitSha: parentSha, treeSha: baseTree } = await resolveBranch(token, owner, repo, branch);
     const fileRows = await pool.query('SELECT path,content FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 300', [project.id]);
     if (!fileRows.rowCount) { res.status(400).json({ error: 'PROJECT_HAS_NO_FILES' }); return; }
@@ -283,7 +285,7 @@ githubRouter.post('/projects/:id/push', githubRateLimit, async (req, res, next) 
     res.json({ pushed: true, commitSha: commit.sha, branch, repository: owner + '/' + repo });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'GITHUB_PUSH_FAILED';
-    const status = message === 'PROJECT_NOT_LINKED_TO_GITHUB' ? 409 : message === 'GITHUB_ACCOUNT_NOT_FOUND' ? 404 : message.startsWith('GITHUB_API_403') ? 403 : 502;
+    const status = message === 'PROJECT_NOT_LINKED_TO_GITHUB' || message.startsWith('GITHUB_API_409') || message.startsWith('GITHUB_API_422') ? 409 : message === 'GITHUB_ACCOUNT_NOT_FOUND' ? 404 : message === 'GITHUB_REPOSITORY_PUSH_PERMISSION_REQUIRED' || message.startsWith('GITHUB_API_403') ? 403 : 502;
     res.status(status).json({ error: message });
   }
 });
