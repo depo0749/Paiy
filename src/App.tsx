@@ -8,6 +8,7 @@ import {
 
 type Project = {id:string;name:string;description:string;repositoryUrl?:string;createdAt:string};
 type AIConnection={id:string;provider:string;label:string;model:string};
+type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;error?:string;createdAt:string};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio';
 const studios = [
@@ -29,11 +30,21 @@ function Dashboard() {
   const [projectError,setProjectError] = useState('');
   const [aiConnections,setAiConnections]=useState<AIConnection[]>([]);
   const [aiBusy,setAiBusy]=useState(false);
+  const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);
+  const [queueBusy,setQueueBusy]=useState(false);
   useEffect(()=>{let alive=true;fetch(API+'/api/projects',{credentials:'include'}).then(async r=>{if(!r.ok)throw new Error('Projeler yüklenemedi.');return r.json();}).then(d=>{if(alive)setProjects(d.projects||[]);}).catch(e=>{if(alive)setProjectError(e.message);});return()=>{alive=false;};},[]);
+  useEffect(()=>{let alive=true;const load=()=>fetch(API+'/api/tasks',{credentials:'include'}).then(r=>r.ok?r.json():{tasks:[]}).then(d=>{if(alive)setCloudTasks(d.tasks||[]);}).catch(()=>{});load();const timer=window.setInterval(load,5000);return()=>{alive=false;window.clearInterval(timer);};},[]);
   useEffect(()=>{let alive=true;fetch(API+'/api/ai/connections',{credentials:'include'}).then(r=>r.ok?r.json():{connections:[]}).then(d=>{if(alive)setAiConnections(d.connections||[]);}).catch(()=>{});return()=>{alive=false;};},[]);
   const addAIConnection=async()=>{const provider=window.prompt('Sağlayıcı: openai, anthropic, google veya openai-compatible','openai');if(!provider||!['openai','anthropic','google','openai-compatible'].includes(provider))return;const label=window.prompt('Bağlantı adı',provider);if(!label)return;const model=window.prompt('Model adı',provider==='openai'?'gpt-4o-mini':provider==='anthropic'?'claude-3-5-sonnet-latest':provider==='google'?'gemini-2.0-flash':'model-name');if(!model)return;const apiKey=window.prompt('API anahtarı (sunucuda şifrelenerek saklanır)');if(!apiKey)return;setAiBusy(true);try{const r=await fetch(API+'/api/ai/connections',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,label,model,apiKey})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Bağlantı eklenemedi.');setAiConnections(c=>[d.connection,...c]);setNotice('AI bağlantısı güvenli şekilde kaydedildi.');}catch(e){setNotice(e instanceof Error?e.message:'AI bağlantısı eklenemedi.');}finally{setAiBusy(false);}};
   const createProject = async()=>{const name=window.prompt('Proje adı');if(!name?.trim())return;setProjectBusy(true);setProjectError('');try{const r=await fetch(API+'/api/projects',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.trim()})});const d=await r.json();if(!r.ok)throw new Error(d.error==='VALIDATION_ERROR'?'Proje bilgilerini kontrol et.':'Proje oluşturulamadı.');setProjects(p=>[d.project,...p]);setNotice('Proje başarıyla oluşturuldu.');}catch(e){setProjectError(e instanceof Error?e.message:'Sunucuya ulaşılamadı.');}finally{setProjectBusy(false);}};
   const filtered = useMemo(() => studios.filter(s => s.name.toLowerCase().includes(search.toLowerCase())), [search]);
+  const queueAI = async () => {
+    if(!prompt.trim()||queueBusy)return;
+    if(!aiConnections.length){setNotice('Önce bir AI bağlantısı eklemelisin.');return;}
+    if(!projects.length){setNotice('Arka plan görevi için önce bir proje oluşturmalısın.');return;}
+    const text=prompt.trim();setQueueBusy(true);
+    try{const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:projects[0].id,kind:'ai',payload:{connectionId:aiConnections[0].id,messages:[{role:'user',content:text}]}})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Görev kuyruğa alınamadı.');setCloudTasks(t=>[{id:d.task.id,projectId:projects[0].id,projectName:projects[0].name,kind:'ai',status:'queued',createdAt:new Date().toISOString()},...t]);setPrompt('');setNotice('AI görevi sunucu kuyruğuna alındı. Sunucu ve worker çalışır durumda kaldığı sürece sekmeyi kapatabilirsin.');}catch(e){setNotice(e instanceof Error?e.message:'Görev kuyruğa alınamadı.');}finally{setQueueBusy(false);}
+  };
   const send = async () => {
     if (!prompt.trim()||aiBusy) return;
     const text=prompt.trim();setMessages(current=>[...current,text]);setPrompt('');
@@ -51,7 +62,7 @@ function Dashboard() {
       {studios.map(studio => <button key={studio.name} className={`nav-item ${active === studio.name ? 'selected' : ''}`} onClick={() => setActive(studio.name)}><studio.icon size={17}/>{studio.name}</button>)}
       <div className="nav-caption nav-gap">YÖNETİM</div>
       <button className="nav-item" onClick={addAIConnection}><Bot size={17}/>AI bağlantıları</button>
-      <button className="nav-item" onClick={() => setNotice('Kalıcı görev kuyruğu ve worker altyapısı sonraki aşamada kurulacak.')}><Workflow size={17}/>Bulut görevleri</button>
+      <button className="nav-item" onClick={() => setNotice('Bulut görevleri sağ paneldeki görev listesinden izlenebilir.')}><Workflow size={17}/>Bulut görevleri <span className="nav-number">{cloudTasks.length}</span></button>
       <button className="nav-item" onClick={() => setNotice('Ayarlar servisi sonraki aşamada eklenecek.')}><Settings2 size={17}/>Ayarlar</button>
       <div className="sidebar-bottom">
         <div className="connection"><span className="connection-dot"/><span><b>API bağlı</b><small>{aiConnections.length} AI bağlantısı</small></span></div>
@@ -69,7 +80,7 @@ function Dashboard() {
         </section>
         <div className="bottom-grid">
           <section className="panel"><div className="panel-heading"><div><h3>Projelerim</h3><p>Hesabına bağlı sunucu kayıtları.</p></div><button className="subtle-button" onClick={createProject}>Yeni proje</button></div>{projectError&&<div className="project-error">{projectError}</div>}{projects.length===0?<div className="empty"><span className="empty-icon"><FolderGit2 size={22}/></span><b>Henüz proje yok</b><p>İlk projen sunucuya kaydedilecek.</p><button className="secondary-button" onClick={createProject} disabled={projectBusy}><Plus size={15}/> Proje oluştur</button></div>:<div className="project-list">{projects.slice(0,6).map(p=><div className="project-entry" key={p.id}><span className="empty-icon"><FolderGit2 size={18}/></span><div><b>{p.name}</b><small>{p.description||'Açıklama eklenmemiş'}</small></div><time>{new Date(p.createdAt).toLocaleDateString('tr-TR')}</time></div>)}</div>}</section>
-          <section className="panel"><div className="panel-heading"><div><h3>Bulut görevleri</h3><p>Bilgisayarından bağımsız çalışan işler.</p></div><Cpu size={18} className="panel-accent"/></div><div className="task-row"><span className="task-dot pending"/><span>Worker bağlantısı</span><small>Bekleniyor</small></div><div className="task-row"><span className="task-dot"/><span>Checkpoint sistemi</span><small>Planlandı</small></div><div className="task-row"><span className="task-dot"/><span>Görev kurtarma</span><small>Planlandı</small></div><div className="infra-hint"><Zap size={14}/> Sunucu worker servisi henüz yapılandırılmadı.</div></section>
+          <section className="panel"><div className="panel-heading"><div><h3>Bulut görevleri</h3><p>Bilgisayarından bağımsız çalışan işler.</p></div><Cpu size={18} className="panel-accent"/></div>{cloudTasks.length===0?<div className="infra-hint"><Zap size={14}/> Henüz arka plan görevi yok.</div>:cloudTasks.slice(0,6).map(t=><div className="task-row" key={t.id}><span className={'task-dot '+(t.status==='completed'?'':'pending')}/><span>{t.projectName} · {t.kind}</span><small>{t.status}</small></div>)}</section>
         </div>
         <footer>DEV PLATFORM <span>·</span> İlk geliştirme sürümü <span>·</span> <a href="https://github.com/depo0749/Paiy" target="_blank" rel="noreferrer">Kaynak kod</a></footer>
       </div>
@@ -78,7 +89,7 @@ function Dashboard() {
       <div className="project-context"><span/>Genel çalışma alanı <ChevronDown size={13}/></div><div className="provider-label">AI BAĞLANTILARI <span>{aiConnections.length} BAĞLI</span></div>
       <div className="no-providers">{aiConnections.length===0?<><Bot size={21}/><b>Henüz AI bağlı değil</b><p>OpenAI, Anthropic, Google veya uyumlu API sağlayıcısı ekleyebilirsin.</p></>:aiConnections.map(c=><div className="provider-item" key={c.id}><span className="provider-status"/><div><b>{c.label}</b><small>{c.provider} · {c.model}</small></div></div>)}<button className="secondary-button" onClick={addAIConnection} disabled={aiBusy}><Plus size={14}/> AI bağlantısı ekle</button></div>
       <div className="chat-history"><div className="chat-label">ÇALIŞMA ALANI SOHBETİ</div>{messages.map((message, index) => <div className="message" key={index}><span className="message-avatar">{index === 0 ? <Sparkles size={13}/> : 'U'}</span><div><b>{index === 0 ? 'DEV Asistan' : 'Sen'}</b><p>{message}</p></div></div>)}</div>
-      <div className="composer"><textarea value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder="Bir görev tanımla..."/><div><span><Terminal size={13}/> {aiConnections.length?'Gerçek AI bağlantısı':'AI bağlantısı gerekli'}</span><button disabled={!prompt.trim()||aiBusy} onClick={send}>{aiBusy?'Yanıt bekleniyor…':'Gönder ↑'}</button></div></div><div className="ai-foot">AI yanıtları için sağlayıcı bağlantısı gerekir.</div>
+      <div className="composer"><textarea value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder="Bir görev tanımla..."/><div><span><Terminal size={13}/> {aiConnections.length?'Gerçek AI bağlantısı':'AI bağlantısı gerekli'}</span><button disabled={!prompt.trim()||aiBusy} onClick={send}>{aiBusy?'Yanıt bekleniyor…':'Gönder ↑'}</button><button className="queue-button" disabled={!prompt.trim()||queueBusy} onClick={queueAI}>{queueBusy?'Kuyruğa alınıyor…':'Bulutta çalıştır'}</button></div></div><div className="ai-foot">AI yanıtları için sağlayıcı bağlantısı gerekir.</div>
     </aside>
   </div>;
 }
