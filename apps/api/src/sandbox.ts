@@ -163,7 +163,7 @@ export async function executeSandbox(
     await request('/containers/' + Id + '/archive?path=%2Fworkspace', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/x-tar' },
-      body: archive,
+      body: new Uint8Array(archive),
     }, 30_000);
     await request('/containers/' + Id + '/start', { method: 'POST' }, 10_000);
     let waitResponse: Response;
