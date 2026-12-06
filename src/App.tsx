@@ -12,6 +12,7 @@ type AIWorkflowMode='single'|'parallel'|'compare'|'team';
 type GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};
 type GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
 type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;progress?:number;heartbeatAt?:string|null;startedAt?:string|null;finishedAt?:string|null;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;[key:string]:unknown}};
+type ChatMessage={id?:string;role:'user'|'assistant';content:string;createdAt?:string;taskId?:string|null};
 type AIProposal={id:string;projectId:string;taskId?:string;status:'pending'|'approved'|'rejected'|'stale';summary:string;changes:{path:string;before:string;after:string}[];createdAt:string};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 type Studio = 'Genel Bakış' | 'Projeler' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları';
@@ -26,7 +27,8 @@ function Dashboard() {
   const [active, setActive] = useState<Studio>('Genel Bakış');
   const [search, setSearch] = useState('');
   const [prompt, setPrompt] = useState('');
-  const [messages, setMessages] = useState(['Merhaba! Projenin hedefini anlat; birlikte görev planı hazırlayalım.']);
+  const [messages, setMessages] = useState<ChatMessage[]>([{role:'assistant',content:'Merhaba! Projenin hedefini anlat; birlikte görev planı hazırlayalım.'}]);
+  const [chatProjectId,setChatProjectId]=useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [notice, setNotice] = useState('');
   const [projects,setProjects] = useState<Project[]>([]);
@@ -57,6 +59,17 @@ function Dashboard() {
   const [ideVersionsOpen,setIdeVersionsOpen]=useState(false);
   const [ideHistoryBusy,setIdeHistoryBusy]=useState(false);
   useEffect(()=>{let alive=true;fetch(API+'/api/projects',{credentials:'include'}).then(async r=>{if(!r.ok)throw new Error('Projeler yüklenemedi.');return r.json();}).then(d=>{if(alive)setProjects(d.projects||[]);}).catch(e=>{if(alive)setProjectError(e.message);});return()=>{alive=false;};},[]);
+  useEffect(()=>{if(!chatProjectId&&projects.length)setChatProjectId(projects[0].id);},[projects,chatProjectId]);
+  useEffect(()=>{
+    if(!chatProjectId){setMessages([{role:'assistant',content:'Merhaba! Projenin hedefini anlat; birlikte görev planı hazırlayalım.'}]);return;}
+    let alive=true;
+    const load=()=>fetch(API+'/api/projects/'+chatProjectId+'/chat',{credentials:'include'}).then(async r=>{if(!r.ok)throw new Error('Sohbet geçmişi alınamadı.');return r.json();}).then(d=>{
+      if(alive)setMessages([{role:'assistant',content:'Merhaba! Projenin hedefini anlat; birlikte görev planı hazırlayalım.'},...(d.messages||[]).map((message:ChatMessage)=>({id:message.id,role:message.role,content:message.content,createdAt:message.createdAt,taskId:message.taskId}))]);
+    }).catch(()=>{});
+    load();const timer=window.setInterval(load,5000);
+    return()=>{alive=false;window.clearInterval(timer);};
+  },[chatProjectId]);
+
   useEffect(()=>{let alive=true;const load=()=>fetch(API+'/api/tasks',{credentials:'include'}).then(r=>r.ok?r.json():{tasks:[]}).then(d=>{if(alive)setCloudTasks(d.tasks||[]);}).catch(()=>{});load();const timer=window.setInterval(load,5000);return()=>{alive=false;window.clearInterval(timer);};},[]);
   useEffect(()=>{if(!ideProjectId&&projects.length)setIdeProjectId(projects[0].id);},[projects,ideProjectId]);
   useEffect(()=>{if(!ideProjectId)return;let alive=true;fetch(API+'/api/projects/'+ideProjectId+'/files',{credentials:'include'}).then(r=>r.ok?r.json():{files:[]}).then(d=>{if(!alive)return;const files=d.files||[];setIdeFiles(files.map((x:{path:string})=>x.path));const current=files.find((x:{path:string})=>x.path===idePath);if(current)setIdeCode(current.content);else setIdeCode(ideRuntime==='node'?'console.log("Merhaba Paiy!");\n':'print("Merhaba Paiy!")\n');}).catch(()=>{});return()=>{alive=false;};},[ideProjectId,idePath,ideRuntime]);
@@ -90,8 +103,9 @@ function Dashboard() {
     if(aiWorkflowMode==='single'&&selectedAIConnectionIds.length!==1){setNotice('Tekli modda yalnızca bir AI seç.');return;}
     if((aiWorkflowMode==='compare'||aiWorkflowMode==='team')&&selectedAIConnectionIds.length<2){setNotice('Karşılaştırma ve ekip modları en az iki AI bağlantısı ister.');return;}
     if(!projects.length){setNotice('Arka plan görevi için önce bir proje oluşturmalısın.');return;}
+    const project=projects.find(item=>item.id===chatProjectId)||projects[0];
     const text=prompt.trim();setQueueBusy(true);
-    try{const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:projects[0].id,kind:'ai',payload:{connectionIds:selectedAIConnectionIds,mode:aiWorkflowMode,messages:[{role:'user',content:text}]}})});const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Görev kuyruğa alınamadı.');setCloudTasks(t=>[{id:d.task.id,projectId:projects[0].id,projectName:projects[0].name,kind:'ai',status:'queued',createdAt:new Date().toISOString()},...t]);setPrompt('');setNotice('AI '+aiWorkflowMode+' görevi bulut kuyruğuna alındı. Seçilen ajan sayısı: '+selectedAIConnectionIds.length+'.');}catch(e){setNotice(e instanceof Error?e.message:'Görev kuyruğa alınamadı.');}finally{setQueueBusy(false);}
+    try{const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:project.id,kind:'ai',payload:{connectionIds:selectedAIConnectionIds,mode:aiWorkflowMode,messages:[{role:'user',content:text}]}})});const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Görev kuyruğa alınamadı.');setChatProjectId(project.id);setMessages(current=>[...current,{role:'user',content:text}]);setCloudTasks(t=>[{id:d.task.id,projectId:project.id,projectName:project.name,kind:'ai',status:'queued',createdAt:new Date().toISOString()},...t]);setPrompt('');setNotice('AI '+aiWorkflowMode+' görevi bulut kuyruğuna alındı. Seçilen ajan sayısı: '+selectedAIConnectionIds.length+'.');}catch(e){setNotice(e instanceof Error?e.message:'Görev kuyruğa alınamadı.');}finally{setQueueBusy(false);}
   };
   const toggleAISelection=(id:string)=>setSelectedAIConnectionIds(current=>current.includes(id)?current.filter(value=>value!==id):[...current,id].slice(-5));
   const connectGithub=()=>{window.location.assign(API+'/api/github/connect');};
@@ -179,7 +193,9 @@ function Dashboard() {
       const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'AI analizi başarısız.');return {label:connection.label,provider:connection.provider,content:d.message.content as string};
     }));
     const reports=results.map((result,index)=>result.status==='fulfilled'?`### ${result.value.label} (${result.value.provider})\n${result.value.content}`:`### ${aiConnections[index].label}\nAnaliz alınamadı: ${result.reason instanceof Error?result.reason.message:'Bilinmeyen hata'}`);
-    setMessages(current=>[...current,`Error Center: ${task.projectName} / ${task.kind} hata analizi`,reports.join('\n\n')]);
+    const analysisText=`Error Center: ${task.projectName} / ${task.kind} hata analizi\n\n`+reports.join('\n\n');
+    setMessages(current=>[...current,{role:'assistant',content:analysisText}]);
+    fetch(API+'/api/projects/'+task.projectId+'/chat/messages',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'assistant',content:analysisText})}).catch(()=>undefined);
     setNotice('Hata incelemesi tamamlandı. AI raporları sağdaki sohbet paneline eklendi; kaynak dosyalara otomatik müdahale edilmedi.');
     setAiBusy(false);
   };
@@ -246,11 +262,27 @@ function Dashboard() {
     }catch(e){setNotice(e instanceof Error?e.message:'Yeniden test başlatılamadı.');}
     finally{setQueueBusy(false);}
   };
+  const persistChatMessage=async(role:'user'|'assistant',content:string,connectionId?:string)=>{
+    if(!chatProjectId)return;
+    const r=await fetch(API+'/api/projects/'+chatProjectId+'/chat/messages',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({role,content,connectionId})});
+    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.message||d.error||'Sohbet mesajı kaydedilemedi.');}
+  };
   const send = async () => {
     if (!prompt.trim()||aiBusy) return;
-    const text=prompt.trim();setMessages(current=>[...current,text]);setPrompt('');
-    if(!aiConnections.length){setNotice('Önce bir AI sağlayıcı bağlantısı eklemelisin.');return;}
-    setAiBusy(true);try{const r=await fetch(API+'/api/ai/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({connectionId:aiConnections[0].id,messages:[...messages.slice(1).map((content,index)=>({role:index%2===0?'user' as const:'assistant' as const,content})),{role:'user',content:text}]})});const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'AI isteği başarısız.');setMessages(current=>[...current,d.message.content]);}catch(e){setMessages(current=>[...current,'Hata: '+(e instanceof Error?e.message:'AI yanıtı alınamadı.')]);}finally{setAiBusy(false);}
+    const text=prompt.trim();setPrompt('');
+    const connectionId=selectedAIConnectionIds[0]||aiConnections[0]?.id;
+    setMessages(current=>[...current,{role:'user',content:text}]);
+    if(!connectionId){setNotice('Önce bir AI sağlayıcı bağlantısı eklemelisin.');return;}
+    setAiBusy(true);
+    try{
+      await persistChatMessage('user',text,connectionId);
+      const history=messages.slice(1).map(message=>({role:message.role,content:message.content}));
+      const r=await fetch(API+'/api/ai/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({connectionId,projectId:chatProjectId||undefined,messages:[...history,{role:'user',content:text}]})});
+      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'AI isteği başarısız.');
+      setMessages(current=>[...current,{role:'assistant',content:d.message.content}]);
+      await persistChatMessage('assistant',d.message.content,connectionId).catch(error=>setNotice(error instanceof Error?error.message:'AI yanıtı sohbet geçmişine kaydedilemedi.'));
+    }catch(e){const errorText='Hata: '+(e instanceof Error?e.message:'AI yanıtı alınamadı.');setMessages(current=>[...current,{role:'assistant',content:errorText}]);setNotice(errorText);}
+    finally{setAiBusy(false);}
   };
   return <div className="shell">
     <aside className={`sidebar ${sidebarOpen ? '' : 'sidebar-hidden'}`}>
@@ -349,9 +381,9 @@ function Dashboard() {
       </div>
     </main>
     <aside className="ai-panel"><div className="ai-header"><div><div className="ai-heading"><span><Sparkles size={15}/></span><b>AI Komuta Merkezi</b></div><small>PROJE ASİSTANI</small></div><button className="icon-button" onClick={() => setNotice('AI paneli ayarları bağlantı servisiyle birlikte eklenecek.')} aria-label="AI ayarları"><Settings2 size={17}/></button></div>
-      <div className="project-context"><span/>Genel çalışma alanı <ChevronDown size={13}/></div><div className="provider-label">AI BAĞLANTILARI <span>{aiConnections.length} BAĞLI</span></div>
+      <div className="project-context"><span/><select aria-label="Sohbet projesi" value={chatProjectId} onChange={e=>setChatProjectId(e.target.value)}><option value="">Genel sohbet (projeye kaydetme)</option>{projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select><ChevronDown size={13}/></div><div className="provider-label">AI BAĞLANTILARI <span>{aiConnections.length} BAĞLI</span></div>
       <div className="no-providers">{aiConnections.length===0?<><Bot size={21}/><b>Henüz AI bağlı değil</b><p>OpenAI, Anthropic, Google veya uyumlu API sağlayıcısı ekleyebilirsin.</p></>:aiConnections.map(c=><button type="button" className={'provider-item '+(selectedAIConnectionIds.includes(c.id)?'provider-selected':'')} key={c.id} onClick={()=>toggleAISelection(c.id)} aria-pressed={selectedAIConnectionIds.includes(c.id)}><span className="provider-status"/><div><b>{c.label}</b><small>{c.provider} · {c.model}</small></div><small>{selectedAIConnectionIds.includes(c.id)?'Seçili':'Seç'}</small></button>)}<button className="secondary-button" onClick={addAIConnection} disabled={aiBusy}><Plus size={14}/> AI bağlantısı ekle</button></div>
-      <div className="chat-history"><div className="chat-label">ÇALIŞMA ALANI SOHBETİ</div>{messages.map((message, index) => <div className="message" key={index}><span className="message-avatar">{index === 0 ? <Sparkles size={13}/> : 'U'}</span><div><b>{index === 0 ? 'DEV Asistan' : 'Sen'}</b><p>{message}</p></div></div>)}</div>
+      <div className="chat-history"><div className="chat-label">PROJE SOHBETİ {chatProjectId?'· KAYDEDİLİYOR':'· YALNIZCA BU OTURUM'}</div>{messages.map((message,index)=><div className="message" key={message.id||index}><span className="message-avatar">{message.role==='assistant'?<Sparkles size={13}/>: 'U'}</span><div><b>{message.role==='assistant'?'DEV Asistan':'Sen'}</b><p>{message.content}</p></div></div>)}</div>
       <div className="composer"><textarea value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder="Bir görev tanımla..."/><div className="composer-actions"><span><Terminal size={13}/> {selectedAIConnectionIds.length+' AI seçili'}</span><select aria-label="AI görev modu" value={aiWorkflowMode} onChange={e=>setAiWorkflowMode(e.target.value as AIWorkflowMode)}><option value="single">Tek AI</option><option value="parallel">Paralel</option><option value="compare">Karşılaştır</option><option value="team">Ekip modu</option></select><button disabled={!prompt.trim()||aiBusy} onClick={send}>{aiBusy?'Yanıt bekleniyor…':'Gönder ↑'}</button><button className="queue-button" disabled={!prompt.trim()||queueBusy} onClick={queueAI}>{queueBusy?'Kuyruğa alınıyor…':'Bulutta çalıştır'}</button></div></div><div className="ai-foot">AI yanıtları için sağlayıcı bağlantısı gerekir.</div>
     </aside>
   </div>;
