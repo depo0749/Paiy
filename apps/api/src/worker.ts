@@ -70,12 +70,14 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
       if (runtime !== 'node' && runtime !== 'python') {
         throw new Error('CODE_TASK_REQUIRES_NODE_OR_PYTHON_RUNTIME');
       }
-      await pool.query('UPDATE tasks SET progress=5,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);\n      await writeTaskLog(taskId,'info',`Proje çalışma alanı ${runtime} yürütücüsü için hazırlanıyor.`);\n      const workspace = await pool.query(
+      await pool.query('UPDATE tasks SET progress=5,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+      await writeTaskLog(taskId,'info',`Proje çalışma alanı ${runtime} yürütücüsü için hazırlanıyor.`);\n      const workspace = await pool.query(
         'SELECT path,content FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 300',
         [projectId],
       );
       if (!workspace.rowCount) throw new Error('PROJECT_WORKSPACE_EMPTY');
-      await pool.query('UPDATE tasks SET progress=20,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);\n      await writeTaskLog(taskId,'info',`İzole sandbox başlatılıyor: ${entrypoint}.`);\n      output = await executeSandbox(runtime, workspace.rows, entrypoint);
+      await pool.query('UPDATE tasks SET progress=20,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);\n      await writeTaskLog(taskId,'info',`İzole sandbox başlatılıyor: ${entrypoint}.`);
+      output = await executeSandbox(runtime, workspace.rows, entrypoint);
       const result = output as { exitCode: number };
       const succeeded = result.exitCode === 0;
       await pool.query(
@@ -111,7 +113,8 @@ worker.on('failed', async (job, error) => {
     await pool.query(
       "UPDATE tasks SET status='failed',error=COALESCE(error,$2),finished_at=NOW(),heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1 AND status IN ('queued','running')",
       [job.data.taskId, ('WORKER_TERMINATED:' + error.message).slice(0, 2000)],
-    ).catch((dbError) => console.error('Could not finalize failed task:', dbError));\n    await writeTaskLog(job.data.taskId,'error','Worker görevi tamamlayamadı; stalled/retry sınırına ulaşıldı.').catch((dbError)=>console.error('Could not store final task log:',dbError));
+    ).catch((dbError) => console.error('Could not finalize failed task:', dbError));
+    await writeTaskLog(job.data.taskId,'error','Worker görevi tamamlayamadı; stalled/retry sınırına ulaşıldı.').catch((dbError)=>console.error('Could not store final task log:',dbError));
   }
 });
 worker.on('error', (error) => console.error('Worker error:', error));
