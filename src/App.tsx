@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import AuthGate from './AuthGate';
 import {
-  Activity, Bot, Boxes, Bug, ChevronDown, CircleHelp, Code2, Command,
+  Activity, Bot, Boxes, Bug, ChevronDown, CircleHelp, Code2, Command, History,
   Cpu, FolderGit2, Gamepad2, Github, Layers3, Menu, Plus, Search,
-  Settings2, ShieldCheck, Sparkles, Terminal, Workflow, X, Zap,
+  Settings2, ShieldCheck, Sparkles, Terminal, Workflow, X, Zap, RotateCcw,
 } from 'lucide-react';
 
 type Project = {id:string;name:string;description:string;repositoryUrl?:string;createdAt:string};
