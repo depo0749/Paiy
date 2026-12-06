@@ -193,6 +193,13 @@ app.post('/api/tasks',async(req,res,next)=>{const p=taskSchema.safeParse(req.bod
 }
 if(kind==='build'||kind==='test'){const runtime=payload.runtime;const entrypoint=typeof payload.entrypoint==='string'?payload.entrypoint:(runtime==='python'?'main.py':'main.js');const safeEntrypoint=normalizeProjectPath(entrypoint);const ext=runtime==='node'?/\\.(js|cjs|mjs)$/.test(safeEntrypoint||''):runtime==='python'?/\\.py$/.test(safeEntrypoint||''):false;if(!ext){res.status(400).json({error:'INVALID_CODE_TASK',message:'Node için .js/.cjs/.mjs, Python için .py giriş dosyası seçmelisin.'});return;}payload.entrypoint=safeEntrypoint;}try{const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[projectId,res.locals.userId]);if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}if(kind==='ai'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind='ai' AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=3){res.status(429).json({error:'AI_TASK_CONCURRENCY_LIMIT',message:'Aynı anda en fazla üç arka plan AI görevi çalıştırabilirsin.'});return;}if(quota.rows[0].recent>=60){res.status(429).json({error:'AI_TASK_HOURLY_LIMIT',message:'Saatlik AI görev sınırına ulaşıldı.'});return;}}if(kind==='build'||kind==='test'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind IN ('build','test') AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=2){res.status(429).json({error:'CODE_RUN_CONCURRENCY_LIMIT',message:'Aynı hesapta en fazla iki kod çalıştırma görevi aynı anda bekleyebilir veya çalışabilir.'});return;}if(quota.rows[0].recent>=30){res.status(429).json({error:'CODE_RUN_HOURLY_LIMIT',message:'Saatlik kod çalıştırma sınırına ulaşıldı.'});return;}}const id=randomUUID();await pool.query('INSERT INTO tasks(id,project_id,kind,status,payload) VALUES($1,$2,$3,$4,$5)',[id,projectId,kind,'queued',JSON.stringify(payload)]);try{await taskQueue.add(kind,{taskId:id,projectId,payload},{jobId:id,attempts:kind==='ai'?1:3,backoff:{type:'exponential',delay:2000}});}catch(e){await pool.query("UPDATE tasks SET status='queue_error',error='Queue submission failed',updated_at=NOW() WHERE id=$1",[id]);throw e;}res.status(202).json({task:{id,projectId,kind,status:'queued'}});}catch(e){next(e);}});
 app.post('/api/tasks/:id/retry',async(req,res,next)=>{
+ try{
+  const bucket=Math.floor(Date.now()/3_600_000);
+  const rateKey='rate:task-retry:'+res.locals.userId+':'+bucket;
+  const retryCount=await connection.incr(rateKey);
+  if(retryCount===1)await connection.expire(rateKey,3601);
+  if(retryCount>10){res.setHeader('Retry-After','3600');res.status(429).json({error:'TASK_RETRY_RATE_LIMIT',message:'Saatte en fazla 10 manuel görev yeniden denemesi yapılabilir.'});return;}
+ }catch(error){next(error);return;}
  const client=await pool.connect();
  let queued:{id:string;projectId:string;kind:string;payload:Record<string,unknown>}|null=null;
  try{
@@ -203,7 +210,8 @@ app.post('/api/tasks/:id/retry',async(req,res,next)=>{
   );
   if(!found.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'TASK_NOT_FOUND'});return;}
   const task=found.rows[0];
-  if(!['failed','queue_error'].includes(task.status)){await client.query('ROLLBACK');res.status(409).json({error:'TASK_NOT_RETRYABLE',message:'Yalnızca başarısız veya kuyruğa alınamamış görevler yeniden başlatılabilir.'});return;}\n  if(task.attempts>=6){await client.query('ROLLBACK');res.status(409).json({error:'TASK_ATTEMPT_LIMIT',message:'Bu görev toplam altı çalıştırma denemesine ulaştı. Tekrar denemeden önce hatayı incele.'});return;}
+  if(!['failed','queue_error'].includes(task.status)){await client.query('ROLLBACK');res.status(409).json({error:'TASK_NOT_RETRYABLE',message:'Yalnızca başarısız veya kuyruğa alınamamış görevler yeniden başlatılabilir.'});return;}
+  if(task.attempts>=6){await client.query('ROLLBACK');res.status(409).json({error:'TASK_ATTEMPT_LIMIT',message:'Bu görev toplam altı çalıştırma denemesine ulaştı. Tekrar denemeden önce hatayı incele.'});return;}
   await client.query(
    "UPDATE tasks SET status='queued',error=NULL,progress=LEAST(90,(SELECT COUNT(*)::int*5 FROM jsonb_object_keys(COALESCE(checkpoint,'{}'::jsonb)))),heartbeat_at=NULL,finished_at=NULL,updated_at=NOW() WHERE id=$1",
    [task.id],
