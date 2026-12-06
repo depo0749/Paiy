@@ -23,5 +23,7 @@ jobs:
         working-directory: apps/api
         run: |
           npm install
+          npm audit --json > /tmp/npm-audit.json || true
+          node -e "const a=require('/tmp/npm-audit.json');for(const [name,v] of Object.entries(a.vulnerabilities||{}))console.log('AUDIT',name,v.severity,v.range,JSON.stringify(v.fixAvailable),JSON.stringify(v.via.map(x=>typeof x==='string'?x:{title:x.title,url:x.url,range:x.range})))"
           npm run build
           npm test
