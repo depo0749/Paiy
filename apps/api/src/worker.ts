@@ -14,7 +14,7 @@ async function writeTaskLog(taskId:string,level:LogLevel,message:string):Promise
 const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>) => {
   const { taskId, projectId, payload } = job.data;
   const task = await pool.query(
-    'SELECT t.id,t.kind,t.status,p.owner_id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=$1 AND t.project_id=$2',
+    'SELECT t.id,t.kind,t.status,t.checkpoint,p.owner_id FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=$1 AND t.project_id=$2',
     [taskId, projectId],
   );
   if (!task.rowCount) throw new Error('TASK_NOT_FOUND');
@@ -55,7 +55,14 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
       });
       await pool.query('UPDATE tasks SET progress=10,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
       await writeTaskLog(taskId,'info',`AI ${mode} akışı başlatıldı; ${connectionIds.length} ajan seçildi.`);
-      output = await executeAIWorkflow(connectionIds, task.rows[0].owner_id, messages, mode);
+      const checkpoint=(task.rows[0].checkpoint&&typeof task.rows[0].checkpoint==='object'?task.rows[0].checkpoint:{}) as Record<string,unknown>;
+      output = await executeAIWorkflow(connectionIds, task.rows[0].owner_id, messages, mode, checkpoint, async(key,value)=>{
+        await pool.query(
+          "UPDATE tasks SET checkpoint=COALESCE(checkpoint,'{}'::jsonb)||jsonb_build_object($2::text,$3::jsonb),progress=LEAST(95,GREATEST(progress+5,10)),heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1",
+          [taskId,key,JSON.stringify(value)],
+        );
+        await writeTaskLog(taskId,'info','AI checkpoint kaydedildi: '+key);
+      });
       await pool.query("UPDATE tasks SET status='completed',result=$1,error=NULL,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$2", [JSON.stringify(output), taskId]);
       await writeTaskLog(taskId,'info','AI orkestrasyonu tamamlandı; sonuç görev kaydına yazıldı.');
 
