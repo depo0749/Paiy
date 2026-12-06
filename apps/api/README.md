@@ -28,6 +28,9 @@ Code execution is time-limited to 20 seconds, with 256 MiB memory, one CPU, 64 p
 
 For existing databases, migrations 002–005 must be applied in order (005 creates file history). Fresh databases create all tables from the init schema. The execution adapter supports multi-file Node/Python workspaces and local imports. It does not download npm/pip packages (sandbox networking is disabled) and is not yet a full multi-language toolchain, interactive terminal, debugger, Git workspace or web preview. This is not production-ready: separate the sandbox engine onto a dedicated host/VM, verify cgroup enforcement, add audit logs, output streaming, stronger sandboxing (e.g. gVisor/Firecracker), secret management and operational monitoring before public launch.
 
+## Multi-agent AI workflows
+For background AI work, POST `/api/tasks` with `kind: "ai"` and a payload of `{ "connectionIds": ["<uuid>", "..."], "mode": "single|parallel|compare|team", "messages": [{ "role": "user", "content": "..." }] }`. One to five unique connections belonging to the signed-in account are accepted. Single requires one agent; compare/team require at least two. Parallel agents answer independently; compare adds an evaluator pass; team uses the first agent as planner/synthesizer and the remaining agents as contributors. Each AI task is configured for a single BullMQ attempt to avoid accidental repeat provider charges. Results are persisted in the task result JSON. This orchestration currently returns plans/recommendations; it does not edit project files, create branches or merge agent work.
+
 ## GitHub repository access
 GitHub sign-in is separate from repository authorization. To connect a repository account, start `GET /api/github/connect` while signed in; the separate OAuth flow requests the `repo` scope. Use:
 - GET /api/github/accounts and DELETE /api/github/accounts/:id
