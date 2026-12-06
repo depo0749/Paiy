@@ -10,7 +10,7 @@ AI destekli modüler geliştirme platformu. Ortak hesap, proje, AI bağlantılar
 - Redis + BullMQ görev kuyruğu, ayrı worker süreci, retry ve stalled-job kurtarma.
 - IDE Studio'da çok dosyalı Node.js 22 ve Python 3.12 proje yürütme.
 - Proje dosyası geçmişi: son 50 revizyonu listeleme ve eski revizyonu yeni sürüm olarak geri yükleme.
-- Error Center'da başarısız görevleri listeleme ve bağlı AI hesaplarına paralel analiz ettirme (bu aşamada öneri üretir; dosyalara otomatik yazmaz).
+- Çoklu AI görev modları: tekli, paralel, karşılaştırmalı ve ekip (planla, uzman katkıları al, sentezle). Çıktılar görev geçmişinde saklanır; ajanlar dosyalara otomatik yazmaz.\n- Error Center'da başarısız görevleri listeleme ve bağlı AI hesaplarına paralel analiz ettirme (bu aşamada öneri üretir; dosyalara otomatik yazmaz).
 
 ## IDE sandbox
 
