@@ -3,7 +3,10 @@ import cors from 'cors';import cookieParser from 'cookie-parser';import jwt from
 import {randomUUID} from 'node:crypto';import {z} from 'zod';
 import {config} from './config.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {aiRouter} from './ai.js';
 const app=express();app.disable('x-powered-by');
-app.use(cors({origin:config.CORS_ORIGIN.split(',').map(v=>v.trim()),credentials:true}));app.use(express.json({limit:'1mb'}));app.use(cookieParser());
+const allowedOrigins=new Set(config.CORS_ORIGIN.split(',').map(v=>v.trim()).filter(Boolean));
+app.use(cors({origin:(origin,callback)=>{if(!origin||allowedOrigins.has(origin))callback(null,true);else callback(new Error('CORS_ORIGIN_DENIED'));},credentials:true}));
+app.use(express.json({limit:'1mb'}));app.use(cookieParser());
+app.use('/api',(req,res,next)=>{if(!['POST','PUT','PATCH','DELETE'].includes(req.method)){next();return;}const origin=req.get('origin');const fetchSite=req.get('sec-fetch-site');if(fetchSite==='cross-site'||(origin&&!allowedOrigins.has(origin))){res.status(403).json({error:'CSRF_ORIGIN_REJECTED'});return;}next();});
 app.get('/health',async(_req,res)=>{try{await Promise.all([checkDatabase(),connection.ping()]);res.json({status:'ok',services:{database:'ok',redis:'ok'}});}catch{res.status(503).json({status:'degraded',services:{database:'unknown',redis:connection.status}});}});
 app.use('/api/auth',authRouter);
 async function authenticate(req:Request,res:Response,next:NextFunction){try{const t=req.cookies?.paiy_session;if(!t){res.status(401).json({error:'UNAUTHORIZED'});return;}const p=jwt.verify(t,config.JWT_SECRET,{issuer:'paiy-api'}) as jwt.JwtPayload;if(!p.sub){res.status(401).json({error:'UNAUTHORIZED'});return;}res.locals.userId=p.sub;next();}catch{res.status(401).json({error:'UNAUTHORIZED'});}}
