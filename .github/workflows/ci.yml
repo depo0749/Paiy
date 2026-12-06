@@ -16,7 +16,7 @@ jobs:
           cp .env.example .env
           sed -i 's#^SANDBOX_ENGINE_IMAGE=.*#SANDBOX_ENGINE_IMAGE=docker:29.10.1-dind#' .env
           docker compose config --quiet
-          test "$(docker compose config --format json | jq -r '.services.sandbox-engine.image')" = 'docker:29.10.1-dind'
+          test "$(docker compose config --format json | jq -r '.services["sandbox-engine"].image')" = 'docker:29.10.1-dind'
       - name: Smoke test authenticated multi-file sandbox execution
         run: |
           cleanup() {
