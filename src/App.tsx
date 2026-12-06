@@ -8,7 +8,8 @@ import {
 
 type Project = {id:string;name:string;description:string;repositoryUrl?:string;githubAccountId?:string|null;githubOwner?:string|null;githubRepo?:string|null;githubBranch?:string|null;githubCommitSha?:string|null;createdAt:string};
 type AIConnection={id:string;provider:string;label:string;model:string};
-type GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};\ntype GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
+type GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};
+type GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
 type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number}};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları';
