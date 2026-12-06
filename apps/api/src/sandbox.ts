@@ -3,7 +3,7 @@ import { config } from './config.js';
 import { normalizeProjectPath } from './project-files.js';
 
 type Runtime = 'node' | 'python';
-export type SandboxFile = { path: string; content: string };
+import { createTar, type SandboxFile } from './sandbox-archive.js';
 export type SandboxResult = {
   runtime: Runtime;
   entrypoint: string;
@@ -44,8 +44,6 @@ async function ensureImage(image: string): Promise<void> {
   const pull = await request('/images/create?' + params.toString(), { method: 'POST' }, 180_000);
   await pull.text();
 }
-
-import {createTar} from './sandbox-archive.js';
 
 export async function executeSandbox(
   runtime: Runtime,
