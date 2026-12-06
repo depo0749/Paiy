@@ -11,7 +11,7 @@ type AIConnection={id:string;provider:string;label:string;model:string};
 type AIWorkflowMode='single'|'parallel'|'compare'|'team';
 type GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};
 type GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
-type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;[key:string]:unknown}};
+type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;[key:string]:unknown}};\ntype AIProposal={id:string;projectId:string;taskId?:string;status:'pending'|'approved'|'rejected'|'stale';summary:string;changes:{path:string;before:string;after:string}[];createdAt:string};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları';
 const studios = [
@@ -38,7 +38,7 @@ function Dashboard() {
   const [aiConnections,setAiConnections]=useState<AIConnection[]>([]);
   const [selectedAIConnectionIds,setSelectedAIConnectionIds]=useState<string[]>([]);
   const [aiWorkflowMode,setAiWorkflowMode]=useState<AIWorkflowMode>('single');
-  const [aiBusy,setAiBusy]=useState(false);
+  const [aiBusy,setAiBusy]=useState(false);\n  const [errorProposals,setErrorProposals]=useState<AIProposal[]>([]);\n  const [proposalBusy,setProposalBusy]=useState(false);
   const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);
   const [queueBusy,setQueueBusy]=useState(false);
   const [ideProjectId,setIdeProjectId]=useState('');
@@ -60,6 +60,7 @@ function Dashboard() {
   useEffect(()=>{if(!ideTaskId)return;const task=cloudTasks.find(t=>t.id===ideTaskId);if(!task||!task.result)return;const result=task.result;setIdeOutput('Durum: '+task.status+' | Çıkış kodu: '+String(result.exitCode??'-')+' | Süre: '+String(result.durationMs??'-')+' ms\n'+(result.stdout||'')+(result.stderr?'\n'+result.stderr:''));},[cloudTasks,ideTaskId]);
   useEffect(()=>{let alive=true;fetch(API+'/api/github/accounts',{credentials:'include'}).then(r=>r.ok?r.json():{accounts:[]}).then(d=>{if(alive){const accounts=d.accounts||[];setGithubAccounts(accounts);setGithubAccountId(current=>current||accounts[0]?.id||'');}}).catch(()=>{});return()=>{alive=false;};},[]);
   useEffect(()=>{if(!githubAccountId){setGithubRepos([]);return;}let alive=true;fetch(API+'/api/github/repositories?accountId='+encodeURIComponent(githubAccountId),{credentials:'include'}).then(r=>r.ok?r.json():{repositories:[]}).then(d=>{if(alive)setGithubRepos(d.repositories||[]);}).catch(()=>{});return()=>{alive=false;};},[githubAccountId]);
+  useEffect(()=>{if(active!=='Error Center'||!projects.length)return;let alive=true;Promise.all(projects.map(async project=>{const r=await fetch(API+'/api/projects/'+project.id+'/error-proposals',{credentials:'include'});if(!r.ok)return[];const d=await r.json();return (d.proposals||[]).map((p:AIProposal)=>({...p,projectId:project.id}));})).then(groups=>{if(alive)setErrorProposals(groups.flat());}).catch(()=>{});return()=>{alive=false;};},[active,projects]);
   useEffect(()=>{let alive=true;fetch(API+'/api/ai/connections',{credentials:'include'}).then(r=>r.ok?r.json():{connections:[]}).then(d=>{if(alive){const items=d.connections||[];setAiConnections(items);setSelectedAIConnectionIds(current=>current.filter(id=>items.some((item:AIConnection)=>item.id===id)).length?current.filter(id=>items.some((item:AIConnection)=>item.id===id)):items.slice(0,1).map((item:AIConnection)=>item.id));}}).catch(()=>{});return()=>{alive=false;};},[]);
   const addAIConnection=async()=>{const provider=window.prompt('Sağlayıcı: openai, anthropic, google veya openai-compatible','openai');if(!provider||!['openai','anthropic','google','openai-compatible'].includes(provider))return;const label=window.prompt('Bağlantı adı',provider);if(!label)return;const model=window.prompt('Model adı',provider==='openai'?'gpt-4o-mini':provider==='anthropic'?'claude-3-5-sonnet-latest':provider==='google'?'gemini-2.0-flash':'model-name');if(!model)return;const apiKey=window.prompt('API anahtarı (sunucuda şifrelenerek saklanır)');if(!apiKey)return;setAiBusy(true);try{const r=await fetch(API+'/api/ai/connections',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,label,model,apiKey})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Bağlantı eklenemedi.');setAiConnections(c=>[d.connection,...c]);setNotice('AI bağlantısı güvenli şekilde kaydedildi.');}catch(e){setNotice(e instanceof Error?e.message:'AI bağlantısı eklenemedi.');}finally{setAiBusy(false);}};
   const createProject = async()=>{const name=window.prompt('Proje adı');if(!name?.trim())return;setProjectBusy(true);setProjectError('');try{const r=await fetch(API+'/api/projects',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.trim()})});const d=await r.json();if(!r.ok)throw new Error(d.error==='VALIDATION_ERROR'?'Proje bilgilerini kontrol et.':'Proje oluşturulamadı.');setProjects(p=>[d.project,...p]);setNotice('Proje başarıyla oluşturuldu.');}catch(e){setProjectError(e instanceof Error?e.message:'Sunucuya ulaşılamadı.');}finally{setProjectBusy(false);}};
@@ -163,6 +164,39 @@ function Dashboard() {
     setNotice('Hata incelemesi tamamlandı. AI raporları sağdaki sohbet paneline eklendi; kaynak dosyalara otomatik müdahale edilmedi.');
     setAiBusy(false);
   };
+  const createErrorProposal=async(task:CloudTask)=>{
+    if(proposalBusy)return;
+    if(!aiConnections.length){setNotice('Kod düzeltme önerisi için önce bir AI bağlantısı eklemelisin.');return;}
+    setProposalBusy(true);setNotice('AI mevcut kaynak dosyaları inceliyor; değişiklikler henüz uygulanmayacak…');
+    try{
+      const r=await fetch(API+'/api/projects/'+task.projectId+'/error-proposals',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({taskId:task.id,connectionId:aiConnections[0].id})});
+      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'AI önerisi oluşturulamadı.');
+      const proposal={...d.proposal,taskId:task.id};
+      setErrorProposals(items=>[proposal,...items.filter(item=>item.id!==proposal.id)]);
+      setNotice('AI değişiklik taslağı hazır. '+proposal.changes.length+' dosya önerildi; inceleyip onaylayabilirsin.');
+    }catch(e){setNotice(e instanceof Error?e.message:'AI önerisi oluşturulamadı.');}
+    finally{setProposalBusy(false);}
+  };
+  const decideErrorProposal=async(proposal:AIProposal,decision:'approve'|'reject')=>{
+    if(proposalBusy)return;
+    if(decision==='approve'&&!window.confirm('Bu AI değişikliği '+proposal.changes.length+' dosyaya uygulansın mı? Her dosyanın önceki içeriği yeni revizyon olarak korunacak.'))return;
+    setProposalBusy(true);
+    try{
+      const r=await fetch(API+'/api/projects/'+proposal.projectId+'/error-proposals/'+proposal.id+'/'+decision,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:'{}'});
+      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Öneri kararı uygulanamadı.');
+      setErrorProposals(items=>items.map(item=>item.id===proposal.id?{...item,status:decision==='approve'?'approved':'rejected'}:item));
+      if(decision==='approve'){
+        const files=await fetch(API+'/api/projects/'+proposal.projectId+'/files',{credentials:'include'}).then(response=>response.ok?response.json():{files:[]});
+        if(ideProjectId===proposal.projectId){
+          const selected=(files.files||[]).find((file:{path:string;content:string})=>file.path===idePath);
+          if(selected)setIdeCode(selected.content);
+          setIdeFiles((files.files||[]).map((file:{path:string})=>file.path));
+        }
+        setNotice('Onaylanan '+d.files.length+' dosya değişikliği uygulandı ve sürüm geçmişine kaydedildi. Sonraki adım olarak projeyi yeniden çalıştırıp test et.');
+      }else setNotice('AI değişiklik önerisi reddedildi; proje dosyalarına dokunulmadı.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Öneri kararı uygulanamadı.');}
+    finally{setProposalBusy(false);}
+  };
   const send = async () => {
     if (!prompt.trim()||aiBusy) return;
     const text=prompt.trim();setMessages(current=>[...current,text]);setPrompt('');
@@ -225,9 +259,9 @@ function Dashboard() {
             <div className="error-entry-top"><span className="error-severity"><Bug size={13}/> HATA</span><small>{new Date(task.createdAt).toLocaleString('tr-TR')}</small></div>
             <b>{task.projectName} · {task.kind}</b><p>{task.error||'Çalıştırma başarısız oldu.'}</p>
             {task.result?.stdout&&<pre>{task.result.stdout.slice(0,1800)}</pre>}
-            <button className="secondary-button" disabled={aiBusy||!aiConnections.length} onClick={()=>analyzeTaskError(task)}><Sparkles size={14}/>{aiBusy?'AI analiz yapıyor…':'Bağlı AI hesaplarıyla incele'}</button>
+            <button className="secondary-button" disabled={aiBusy||!aiConnections.length} onClick={()=>analyzeTaskError(task)}><Sparkles size={14}/>{aiBusy?'AI analiz yapıyor…':'Bağlı AI hesaplarıyla incele'}</button><button className="secondary-button error-proposal-button" disabled={proposalBusy||!aiConnections.length} onClick={()=>createErrorProposal(task)}><Code2 size={14}/>{proposalBusy?'Taslak hazırlanıyor…':'Kod düzeltme taslağı oluştur'}</button>
           </article>)}
-          <small className="error-center-note">AI raporları öneri niteliğindedir. Bu aşamada dosyalara otomatik yazılmaz; branch, diff, onay ve yeniden test akışı henüz eklenmedi.</small>
+          {errorProposals.length>0&&<div className="error-proposals"><div className="error-proposals-title"><b>AI değişiklik önerileri</b><small>Onaylanana kadar dosyalar değişmez</small></div>{errorProposals.map(proposal=><article className="error-proposal" key={proposal.id}><div className="error-proposal-top"><b>{proposal.summary}</b><span className={'proposal-status '+proposal.status}>{proposal.status==='pending'?'Onay bekliyor':proposal.status==='approved'?'Uygulandı':proposal.status==='stale'?'Eski dosya sürümü':'Reddedildi'}</span></div>{proposal.changes.map(change=><details key={change.path}><summary>{change.path}</summary><div className="proposal-diff"><div><b>ÖNCE</b><pre>{change.before}</pre></div><div><b>ÖNERİLEN</b><pre>{change.after}</pre></div></div></details>)}{proposal.status==='pending'&&<div className="proposal-actions"><button className="secondary-button" disabled={proposalBusy} onClick={()=>decideErrorProposal(proposal,'reject')}>Reddet</button><button className="primary-button" disabled={proposalBusy} onClick={()=>decideErrorProposal(proposal,'approve')}><ShieldCheck size={13}/> Değişiklikleri onayla</button></div>}</article>)}</div>}<small className="error-center-note">AI önerileri mevcut dosyalarla sınırlıdır. Onay, değişiklikleri atomik olarak uygular ve yeni dosya revizyonları oluşturur; dosyalar öneriden sonra değişmişse onay reddedilir. Ardından build/test göreviyle doğrulama yapılmalıdır.</small>
         </section>}
         <section className="architecture-note"><div className="note-icon"><ShieldCheck size={19}/></div><div><b>Çalışma alanı · Proje yönetimi etkin</b><p>Hesap ve proje kayıtları sunucuda. AI bağlantıları ve izole Node/Python kod çalıştırma etkin; diğer stüdyo motorları aşamalı olarak eklenecek.</p></div><span className="version">v0.1.0</span></section>
         <section className="section"><div className="section-title"><div><h2>Geliştirme stüdyoları</h2><p>İhtiyacına uygun çalışma ortamını seç.</p></div><span>{filtered.length} STÜDYO</span></div>
