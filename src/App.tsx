@@ -1,0 +1,71 @@
+import { useMemo, useState } from 'react';
+import {
+  Activity, Bot, Boxes, Bug, ChevronDown, CircleHelp, Code2, Command,
+  Cpu, FolderGit2, Gamepad2, Github, Layers3, Menu, Plus, Search,
+  Settings2, ShieldCheck, Sparkles, Terminal, Workflow, X, Zap,
+} from 'lucide-react';
+
+type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio';
+const studios = [
+  { name: 'IDE Studio' as const, icon: Code2, desc: 'Kodla, çalıştır, hata ayıkla ve önizle.', tag: 'GELİŞTİRME' },
+  { name: 'Error Center' as const, icon: Bug, desc: 'Hataları analiz et, AI ile düzelt ve yeniden test et.', tag: 'KALİTE' },
+  { name: '3D Studio' as const, icon: Boxes, desc: 'Sahneler, karakterler, modeller ve animasyonlar.', tag: '3D / UNITY' },
+  { name: 'Minecraft Studio' as const, icon: Layers3, desc: 'Mod, harita, boss, eşya ve oyun içi test.', tag: 'MINECRAFT' },
+  { name: 'Game Studio' as const, icon: Gamepad2, desc: '2D ve 3D oyunlarını üret ve anında dene.', tag: 'OYUN' },
+];
+export default function App() {
+  const [active, setActive] = useState<Studio>('Genel Bakış');
+  const [search, setSearch] = useState('');
+  const [prompt, setPrompt] = useState('');
+  const [messages, setMessages] = useState(['Merhaba! Projenin hedefini anlat; birlikte görev planı hazırlayalım.']);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [notice, setNotice] = useState('');
+  const filtered = useMemo(() => studios.filter(s => s.name.toLowerCase().includes(search.toLowerCase())), [search]);
+  const send = () => {
+    if (!prompt.trim()) return;
+    setMessages(current => [...current, prompt.trim()]);
+    setPrompt('');
+    setNotice('Mesaj arayüzde listelendi. Gerçek AI yanıtı için sağlayıcı ve sunucu entegrasyonu gereklidir.');
+  };
+  return <div className="shell">
+    <aside className={`sidebar ${sidebarOpen ? '' : 'sidebar-hidden'}`}>
+      <div className="brand"><div className="brand-icon"><Command size={19}/></div><div><strong>DEV PLATFORM</strong><small>DEVELOPMENT WORKSPACE</small></div><button className="icon-button mobile-only" onClick={() => setSidebarOpen(false)} aria-label="Menüyü kapat"><X size={17}/></button></div>
+      <button className="workspace"><span className="workspace-avatar">D</span><span><b>Kişisel çalışma alanı</b><small>Varsayılan alan</small></span><ChevronDown size={15}/></button>
+      <div className="nav-caption">ÇALIŞMA ALANI</div>
+      <button className={`nav-item ${active === 'Genel Bakış' ? 'selected' : ''}`} onClick={() => setActive('Genel Bakış')}><Activity size={17}/>Genel Bakış</button>
+      <button className="nav-item" onClick={() => setNotice('Proje kayıt ve yönetim servisi henüz geliştirilmedi.')}><FolderGit2 size={17}/>Projeler <span className="nav-number">0</span></button>
+      <div className="nav-caption nav-gap">STÜDYOLAR</div>
+      {studios.map(studio => <button key={studio.name} className={`nav-item ${active === studio.name ? 'selected' : ''}`} onClick={() => setActive(studio.name)}><studio.icon size={17}/>{studio.name}</button>)}
+      <div className="nav-caption nav-gap">YÖNETİM</div>
+      <button className="nav-item" onClick={() => setNotice('AI sağlayıcı yönetimi henüz backend entegrasyonu bekliyor.')}><Bot size={17}/>AI bağlantıları</button>
+      <button className="nav-item" onClick={() => setNotice('Kalıcı görev kuyruğu ve worker altyapısı sonraki aşamada kurulacak.')}><Workflow size={17}/>Bulut görevleri</button>
+      <button className="nav-item" onClick={() => setNotice('Ayarlar servisi sonraki aşamada eklenecek.')}><Settings2 size={17}/>Ayarlar</button>
+      <div className="sidebar-bottom">
+        <div className="connection"><span className="connection-dot"/><span><b>Arayüz hazır</b><small>Backend bağlantısı yok</small></span></div>
+        <div className="profile"><span className="profile-avatar">U</span><span><b>Kullanıcı</b><small>Yerel önizleme</small></span><CircleHelp size={17}/></div>
+      </div>
+    </aside>
+    <main className="main">
+      <header className="topbar"><div className="breadcrumbs"><button className="icon-button" onClick={() => setSidebarOpen(v => !v)} aria-label="Menüyü aç/kapat"><Menu size={18}/></button><span>Çalışma alanı</span><i>/</i><b>{active}</b></div><div className="top-actions"><label className="search"><Search size={15}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Stüdyo ara..."/></label><a className="github-link" href="https://github.com/depo0749/Paiy" target="_blank" rel="noreferrer"><Github size={16}/> GitHub</a><span className="user-bubble">U</span></div></header>
+      <div className="content">
+        {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Bildirimi kapat"><X size={15}/></button></div>}
+        <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> AI DESTEKLİ GELİŞTİRME ORTAMI</div><h1>{active === 'Genel Bakış' ? 'Geliştirme alanına hoş geldin.' : active}</h1><p>{active === 'Genel Bakış' ? 'Fikirlerini projelere dönüştür. Geliştirme araçların tek bir yerde.' : 'Çalışma alanını seç, projenin üretim sürecini yönet.'}</p></div><button className="primary-button" onClick={() => setNotice('Yeni proje oluşturma akışı backend tamamlandığında etkinleştirilecek.')}><Plus size={17}/> Yeni proje</button></section>
+        <section className="architecture-note"><div className="note-icon"><ShieldCheck size={19}/></div><div><b>Başlangıç sürümü · Arayüz iskeleti</b><p>Bu commit temel çalışma alanını oluşturur. Kimlik doğrulama, AI API bağlantıları, gerçek kod çalıştırma ve kalıcı bulut worker servisleri henüz eklenmemiştir.</p></div><span className="version">v0.1.0</span></section>
+        <section className="section"><div className="section-title"><div><h2>Geliştirme stüdyoları</h2><p>İhtiyacına uygun çalışma ortamını seç.</p></div><span>{filtered.length} STÜDYO</span></div>
+          <div className="studio-grid">{filtered.map(studio => <button key={studio.name} className="studio-card" onClick={() => setActive(studio.name)}><div className="studio-card-top"><span className="studio-icon"><studio.icon size={20}/></span><small>{studio.tag}</small></div><h3>{studio.name}</h3><p>{studio.desc}</p><div className="studio-open">Çalışma alanını aç <span>↗</span></div></button>)}</div>
+        </section>
+        <div className="bottom-grid">
+          <section className="panel"><div className="panel-heading"><div><h3>Son projeler</h3><p>Projelerin burada listelenecek.</p></div><button className="subtle-button" onClick={() => setNotice('Henüz kayıtlı proje yok.')}>Tümünü gör</button></div><div className="empty"><span className="empty-icon"><FolderGit2 size={22}/></span><b>Henüz proje yok</b><p>İlk projen oluşturulduğunda burada görünecek.</p><button className="secondary-button" onClick={() => setNotice('Proje oluşturma API’si henüz hazır değil.')}><Plus size={15}/> Proje oluştur</button></div></section>
+          <section className="panel"><div className="panel-heading"><div><h3>Bulut görevleri</h3><p>Bilgisayarından bağımsız çalışan işler.</p></div><Cpu size={18} className="panel-accent"/></div><div className="task-row"><span className="task-dot pending"/><span>Worker bağlantısı</span><small>Bekleniyor</small></div><div className="task-row"><span className="task-dot"/><span>Checkpoint sistemi</span><small>Planlandı</small></div><div className="task-row"><span className="task-dot"/><span>Görev kurtarma</span><small>Planlandı</small></div><div className="infra-hint"><Zap size={14}/> Sunucu worker servisi henüz yapılandırılmadı.</div></section>
+        </div>
+        <footer>DEV PLATFORM <span>·</span> İlk geliştirme sürümü <span>·</span> <a href="https://github.com/depo0749/Paiy" target="_blank" rel="noreferrer">Kaynak kod</a></footer>
+      </div>
+    </main>
+    <aside className="ai-panel"><div className="ai-header"><div><div className="ai-heading"><span><Sparkles size={15}/></span><b>AI Komuta Merkezi</b></div><small>PROJE ASİSTANI</small></div><button className="icon-button" onClick={() => setNotice('AI paneli ayarları bağlantı servisiyle birlikte eklenecek.')} aria-label="AI ayarları"><Settings2 size={17}/></button></div>
+      <div className="project-context"><span/>Genel çalışma alanı <ChevronDown size={13}/></div><div className="provider-label">AI BAĞLANTILARI <span>0 BAĞLI</span></div>
+      <div className="no-providers"><Bot size={21}/><b>Henüz AI bağlı değil</b><p>Sağlayıcı bağlantıları eklendiğinde ajanlarını burada yöneteceksin.</p><button className="secondary-button" onClick={() => setNotice('AI sağlayıcı anahtarlarının güvenli sunucu tarafı saklanması henüz uygulanmadı.')}><Plus size={14}/> AI bağlantısı ekle</button></div>
+      <div className="chat-history"><div className="chat-label">ÇALIŞMA ALANI SOHBETİ</div>{messages.map((message, index) => <div className="message" key={index}><span className="message-avatar">{index === 0 ? <Sparkles size={13}/> : 'U'}</span><div><b>{index === 0 ? 'DEV Asistan' : 'Sen'}</b><p>{message}</p></div></div>)}</div>
+      <div className="composer"><textarea value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder="Bir görev tanımla..."/><div><span><Terminal size={13}/> AI bağlantısı gerekli</span><button disabled={!prompt.trim()} onClick={send}>Gönder ↑</button></div></div><div className="ai-foot">AI yanıtları için sağlayıcı bağlantısı gerekir.</div>
+    </aside>
+  </div>;
+}
