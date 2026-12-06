@@ -43,10 +43,10 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
     return { alreadyClaimed: true, status: current.rows[0]?.status ?? 'missing' };
   }
   const resumed=task.rows[0].status==='running' || Object.keys((claim.rows[0].checkpoint ?? {}) as Record<string,unknown>).length>0;
-  await writeTaskLog(taskId,'info',resumed?'Worker görevi yeniden teslim aldı; kalıcı proje dosyaları korunuyor.':'Worker görevi başlattı.');
-  const heartbeatTimer=setInterval(()=>{pool.query('UPDATE tasks SET heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1 AND status=\'running\'',[taskId]).catch(error=>console.error('Task heartbeat failed:',taskId,error));},15_000);
+  const heartbeatTimer=setInterval(()=>{pool.query('UPDATE tasks SET heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1 AND status=\\'running\\'',[taskId]).catch(error=>console.error('Task heartbeat failed:',taskId,error));},15_000);
   heartbeatTimer.unref();
   try {
+    await writeTaskLog(taskId,'info',resumed?'Worker görevi yeniden teslim aldı; kalıcı proje dosyaları korunuyor.':'Worker görevi başlattı.');
     let output: unknown;
     if (task.rows[0].kind === 'ai') {
       const legacyConnection = typeof payload.connectionId === 'string' ? payload.connectionId : '';
