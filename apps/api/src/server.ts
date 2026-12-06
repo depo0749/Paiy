@@ -1,7 +1,7 @@
 import express,{type NextFunction,type Request,type Response} from 'express';
 import cors from 'cors';import cookieParser from 'cookie-parser';import jwt from 'jsonwebtoken';
 import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {PoolClient} from 'pg';
-import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';
+import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';
 const app=express();app.disable('x-powered-by');
 const allowedOrigins=new Set(config.CORS_ORIGIN.split(',').map(v=>v.trim()).filter(Boolean));
 app.use(cors({origin:(origin,callback)=>{if(!origin||allowedOrigins.has(origin))callback(null,true);else callback(new Error('CORS_ORIGIN_DENIED'));},credentials:true}));
@@ -101,11 +101,9 @@ app.post('/api/tasks',async(req,res,next)=>{const p=taskSchema.safeParse(req.bod
  const mode=typeof payload.mode==='string'?payload.mode:(ids.length>1?'parallel':'single');
  const messagesSchema=z.array(z.object({role:z.enum(['system','user','assistant']),content:z.string().min(1).max(30000)})).min(1).max(40);
  const messages=messagesSchema.safeParse(payload.messages);
- if(ids.length<1||ids.length>5||new Set(ids).size!==ids.length||ids.some(id=>!z.string().uuid().safeParse(id).success)||!['single','parallel','compare','team'].includes(mode)||!messages.success){
-  res.status(400).json({error:'INVALID_AI_TASK',message:'1–5 farklı AI bağlantısı, geçerli mesajlar ve desteklenen çalışma modu seçmelisin.'});return;
- }
- if((mode==='single'&&ids.length!==1)||((mode==='compare'||mode==='team')&&ids.length<2)){
-  res.status(400).json({error:'INVALID_AI_TEAM_SIZE',message:'Tekli mod bir bağlantı; karşılaştırma ve ekip modu en az iki bağlantı ister.'});return;
+ const validationError=validateAIWorkflowSelection(ids,mode);
+ if(validationError||!messages.success){
+  res.status(400).json({error:validationError||'INVALID_AI_MESSAGES',message:'1–5 farklı AI bağlantısı, geçerli mesajlar ve desteklenen çalışma modu seçmelisin.'});return;
  }
  const accessible=await pool.query('SELECT id FROM ai_connections WHERE user_id=$1 AND id=ANY($2::uuid[])',[res.locals.userId,ids]);
  if(accessible.rowCount!==ids.length){res.status(404).json({error:'AI_CONNECTION_NOT_FOUND'});return;}
