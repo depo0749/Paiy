@@ -1,5 +1,7 @@
 import { normalizeProjectPath } from './project-files.js';
 
+export type SandboxFile = { path: string; content: string };
+
 function writeOctal(header: Buffer, offset: number, length: number, value: number): void {
   const encoded = value.toString(8).padStart(length - 1, '0') + '\0';
   header.write(encoded, offset, length, 'ascii');
