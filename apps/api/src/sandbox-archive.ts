@@ -9,16 +9,18 @@ function writeOctal(header: Buffer, offset: number, length: number, value: numbe
 
 export function createTar(files: SandboxFile[]): Buffer {
   const blocks: Buffer[] = [];
-  for (const file of files) {\n    if (normalizeProjectPath(file.path) !== file.path) throw new Error('INVALID_TAR_ENTRY_PATH');
+  for (const file of files) {
+    if (normalizeProjectPath(file.path) !== file.path) throw new Error('INVALID_TAR_ENTRY_PATH');
     const content = Buffer.from(file.content, 'utf8');
     let name = file.path;
     let prefix = '';
     if (Buffer.byteLength(name, 'utf8') > 100) {
-      const splitAt = name.lastIndexOf('/');
-      if (splitAt < 1 || Buffer.byteLength(name.slice(splitAt + 1), 'utf8') > 100 ||
-          Buffer.byteLength(name.slice(0, splitAt), 'utf8') > 155) {
-        throw new Error('PROJECT_FILE_PATH_TOO_LONG_FOR_SANDBOX');
+      let splitAt = name.lastIndexOf('/');
+      while (splitAt > 0 && (Buffer.byteLength(name.slice(splitAt + 1), 'utf8') > 100 ||
+          Buffer.byteLength(name.slice(0, splitAt), 'utf8') > 155)) {
+        splitAt = name.lastIndexOf('/', splitAt - 1);
       }
+      if (splitAt < 1) throw new Error('PROJECT_FILE_PATH_TOO_LONG_FOR_SANDBOX');
       prefix = name.slice(0, splitAt);
       name = name.slice(splitAt + 1);
     }
