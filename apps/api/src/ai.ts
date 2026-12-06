@@ -45,6 +45,77 @@ export async function executeAI(connectionId:string,userId:string,messages:AIMes
   return {message:{role:'assistant' as const,content},model:c.model,provider:c.provider};
 }
 
+
+export type AIWorkflowMode='single'|'parallel'|'compare'|'team';
+
+function workflowGoal(messages:AIMessage[]):string {
+  return messages.filter(message=>message.role==='user').map(message=>message.content).join('\n\n').slice(0,30000);
+}
+
+function systemMessage(content:string):AIMessage {
+  return {role:'system',content};
+}
+
+export async function executeAIWorkflow(
+  connectionIds:string[],
+  userId:string,
+  messages:AIMessage[],
+  mode:AIWorkflowMode,
+):Promise<unknown>{
+  const uniqueIds=[...new Set(connectionIds)];
+  if(uniqueIds.length===0||uniqueIds.length>5||uniqueIds.length!==connectionIds.length)throw new Error('INVALID_AI_TEAM_SIZE');
+  if(!['single','parallel','compare','team'].includes(mode))throw new Error('INVALID_AI_WORKFLOW_MODE');
+  if(mode==='single'&&uniqueIds.length!==1)throw new Error('SINGLE_MODE_REQUIRES_ONE_AGENT');
+  if((mode==='compare'||mode==='team')&&uniqueIds.length<2)throw new Error('MULTI_AGENT_MODE_REQUIRES_TWO_AGENTS');
+  const accessible=await pool.query('SELECT id FROM ai_connections WHERE user_id=$1 AND id=ANY($2::uuid[])',[userId,uniqueIds]);
+  if(accessible.rowCount!==uniqueIds.length)throw new Error('AI_CONNECTION_NOT_FOUND');
+  if(mode==='single')return {mode,result:await executeAI(uniqueIds[0],userId,messages)};
+
+  const goal=workflowGoal(messages);
+  const runIndependent=async(ids:string[],promptMessages:AIMessage[])=>{
+    const runs=await Promise.allSettled(ids.map(async(connectionId)=>({
+      connectionId,
+      result:await executeAI(connectionId,userId,promptMessages),
+    })));
+    return runs.map((run,index)=>run.status==='fulfilled'
+      ?{connectionId:run.value.connectionId,ok:true,...run.value.result}
+      :{connectionId:ids[index],ok:false,error:run.reason instanceof Error?run.reason.message:'AI_AGENT_FAILED'});
+  };
+  if(mode==='parallel'){
+    const agents=await runIndependent(uniqueIds,messages);
+    if(agents.every(agent=>!agent.ok))throw new Error('ALL_AI_AGENTS_FAILED');
+    return {mode,goal,agents};
+  }
+  if(mode==='compare'){
+    const candidates=await runIndependent(uniqueIds,messages);
+    const successful=candidates.filter((item)=>item.ok);
+    if(!successful.length)throw new Error('ALL_AI_AGENTS_FAILED');
+    const comparison=await executeAI(uniqueIds[0],userId,[
+      systemMessage('Sen tarafsız bir teknik değerlendirme yöneticisisin. Aşağıdaki aday yanıtları doğruluk, uygulanabilirlik, güvenlik, bakım maliyeti ve kullanıcının isteğine uyum açısından karşılaştır. Hatalı varsayımları belirt, ortak noktaları çıkar ve önerdiğin yaklaşımı gerekçelendir. Dosya değiştirdiğini iddia etme.'),
+      {role:'user',content:'Kullanıcı isteği:\n'+goal+'\n\nAday yanıtlar:\n'+JSON.stringify(successful.map((item,index)=>({candidate:index+1,connectionId:item.connectionId,provider:item.provider,model:item.model,content:item.message.content.slice(0,10000)})))},
+    ]);
+    return {mode,goal,candidates,comparison};
+  }
+
+  const plannerId=uniqueIds[0];
+  const plan=await executeAI(plannerId,userId,[
+    systemMessage('Sen çok ajanlı yazılım ekibinin teknik liderisin. İsteği en fazla dört bağımsız uzman görevine ayır. Dosya çakışmalarını önleyecek rol ve sorumlulukları tarif et. Plan, kabul koşulları ve riskleri belirt. Kod yazdığını veya dosya değiştirdiğini iddia etme.'),
+    {role:'user',content:goal},
+  ]);
+  const contributorIds=uniqueIds.slice(1);
+  const contributions=await runIndependent(contributorIds,[
+    systemMessage('Sen çok ajanlı bir yazılım ekibinde uzman katkıcısın. Teknik liderin planına ve sana atanan göreve odaklan. Somut çözüm, örnek kod/pseudocode ve test koşulları üret. Diğer ajanların alanını tekrar etme. Dosya yazdığını iddia etme.'),
+    {role:'user',content:'Kullanıcı hedefi:\n'+goal+'\n\nEkip planı:\n'+plan.message.content+'\n\nSorumluluğun: Bu plan için kendi uzmanlık katkını, uygulanabilir adımları ve riskleri hazırla.'},
+  ]);
+  const successful=contributions.filter(item=>item.ok);
+  if(!successful.length)throw new Error('ALL_AI_CONTRIBUTORS_FAILED');
+  const synthesis=await executeAI(plannerId,userId,[
+    systemMessage('Sen proje teknik liderisin. Planı ve uzman katkılarını birleştir. Çelişkileri çöz, eksikleri belirt ve uygulanabilir tek bir sonuç üret. Üretilen sonucu dosyalara yazdığını iddia etme.'),
+    {role:'user',content:'Hedef:\n'+goal+'\n\nPlan:\n'+plan.message.content+'\n\nKatkılar:\n'+JSON.stringify(successful.map(item=>({connectionId:item.connectionId,provider:item.provider,model:item.model,content:item.message.content.slice(0,10000)})))},
+  ]);
+  return {mode,goal,plan,contributions,synthesis};
+}
+
 const connectionInput=z.object({provider:z.enum(['openai','anthropic','google','openai-compatible']),label:z.string().trim().min(1).max(80),apiKey:z.string().min(8).max(500),model:z.string().trim().min(1).max(160),baseUrl:z.string().url().optional()});
 aiRouter.get('/connections',async(req,res,next)=>{try{const q=await pool.query('SELECT id,provider,label,model,base_url AS "baseUrl",created_at AS "createdAt" FROM ai_connections WHERE user_id=$1 ORDER BY created_at DESC',[user(req)]);res.json({connections:q.rows});}catch(e){next(e);}});
 aiRouter.post('/connections',async(req,res,next)=>{const p=connectionInput.safeParse(req.body);if(!p.success){res.status(400).json({error:'VALIDATION_ERROR',details:p.error.flatten()});return;}try{const v=p.data;const base=v.baseUrl??(v.provider==='openai'?'https://api.openai.com/v1':v.provider==='anthropic'?'https://api.anthropic.com':v.provider==='google'?'https://generativelanguage.googleapis.com':'');if(v.provider==='openai-compatible'&&!v.baseUrl){res.status(400).json({error:'BASE_URL_REQUIRED'});return;}if(v.provider!=='openai-compatible'&&v.baseUrl){res.status(400).json({error:'CUSTOM_BASE_URL_NOT_ALLOWED'});return;}if(!base.startsWith('https://')){res.status(400).json({error:'HTTPS_REQUIRED'});return;}if(v.provider==='openai-compatible'&&!isSafeCompatibleBaseUrl(base)){res.status(400).json({error:'UNSAFE_OPENAI_COMPATIBLE_URL'});return;}const q=await pool.query('INSERT INTO ai_connections(id,user_id,provider,label,model,base_url,encrypted_api_key) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,provider,label,model,base_url AS "baseUrl",created_at AS "createdAt"',[randomUUID(),user(req),v.provider,v.label,v.model,base,encryptSecret(v.apiKey)]);res.status(201).json({connection:q.rows[0]});}catch(e){next(e);}});
