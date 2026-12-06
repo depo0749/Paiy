@@ -1,0 +1,3 @@
+CREATE TABLE IF NOT EXISTS users(id UUID PRIMARY KEY,email VARCHAR(320) NOT NULL UNIQUE,display_name VARCHAR(120) NOT NULL,password_hash TEXT,github_id BIGINT UNIQUE,github_login VARCHAR(100),avatar_url TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES users(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS projects_owner_updated_idx ON projects(owner_id,updated_at DESC);
