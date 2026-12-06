@@ -17,7 +17,7 @@ AI destekli modüler geliştirme platformu. Ortak hesap, proje, AI bağlantılar
 
 ## IDE sandbox
 
-Her çalıştırma yeni geçici konteynerde yürütülür. Varsayılan kısıtlar: 20 saniye, 256 MiB, 1 CPU, 64 süreç; salt okunur kök dosya sistemi; ağ kapalı; Linux capability'leri kaldırılmış ve no-new-privileges. Proje dosyaları konteynere tar arşiviyle geçici aktarılır; host dizini mount edilmez ve proje koduna Docker yönetim API'si verilmez.
+Her çalıştırma yeni geçici konteynerde yürütülür. Varsayılan kısıtlar: 20 saniye, 256 MiB, 1 CPU, 64 süreç; root olmayan `65534:65534` kullanıcı; tüm Linux capability'leri kaldırılmış, no-new-privileges ve ağ kapalı. Docker API arşiv aktarımı rootfs salt okunur olduğunda engellendiği için konteynerin geçici yazılabilir katmanı kullanılır; proje çalışma alanı ve `/tmp` boyut sınırlı tmpfs'tir, konteyner iş bitince silinir. Proje dosyaları konteynere tar arşiviyle geçici aktarılır; host dizini mount edilmez ve proje koduna Docker yönetim API'si verilmez.
 
 Worker yalnızca özel kontrol ağı üzerinden Docker engine'e erişir; engine'in internet çıkışı yalnızca Node/Python runtime imajlarını çekmek için ayrı bir ağda bulunur. Yerel geliştirmede varsayılan engine rootless'tur. CI'nın paylaşımlı runner'ı nested user namespace'i engellediğinden yalnızca CI testinde rootful DinD kullanılır; bu geçici CI seçimi production mimarisi değildir. Çalışan proje konteynerlerinin ağı kapalıdır. Rootless DinD dış konteynerde privileged gerektirdiği için bu yerel geliştirme düzenini doğrudan internete açık üretim sunucusu olarak kullanmayın. Üretimde sandbox engine'i ayrı VM/host üzerinde çalıştırın ve host cgroup v2/systemd yapılandırmasında kaynak limitlerini doğrulayın.
 
