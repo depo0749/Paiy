@@ -92,3 +92,15 @@
 .github-import-note{margin-top:12px;color:#8691a6;font-size:9px;line-height:1.55}
 .project-push-button{margin:0;padding:6px 8px;font-size:8px;white-space:nowrap}
 @media(max-width:720px){.github-hub-heading{align-items:flex-start;flex-direction:column}.github-repo{grid-template-columns:1fr auto}.github-repo>a{grid-row:2}.github-repositories-heading{align-items:flex-start;flex-direction:column}}
+
+.provider-item{width:100%;display:flex;align-items:center;gap:9px;text-align:left;cursor:pointer}
+.provider-item>div{flex:1;min-width:0}
+.provider-item>small{font-size:8px;color:#7f8ba3;white-space:nowrap}
+.provider-item.provider-selected{border:1px solid #6655a3;background:#211e36}
+.provider-item.provider-selected>small{color:#c2b2ff}
+.composer-actions select{max-width:108px;background:#0e1320;border:1px solid #37415a;color:#cfd6e5;border-radius:6px;padding:6px 5px;font-size:9px}
+.task-result{flex-basis:100%;margin:4px 0 2px 21px;min-width:0}
+.task-result summary{cursor:pointer;color:#b8a9ff;font-size:9px}
+.task-result pre{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#0c111b;border:1px solid #30384c;border-radius:6px;padding:8px;color:#bdc8da;font:8px/1.5 'SFMono-Regular',Consolas,monospace}
+.task-row{flex-wrap:wrap}
+@media(max-width:560px){.composer-actions{flex-wrap:wrap}.composer-actions select{max-width:unset;flex:1}}
