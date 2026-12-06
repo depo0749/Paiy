@@ -6,11 +6,11 @@ import {
   Settings2, ShieldCheck, Sparkles, Terminal, Workflow, X, Zap, RotateCcw,
 } from 'lucide-react';
 
-type Project = {id:string;name:string;description:string;repositoryUrl?:string;createdAt:string};
-type AIConnection={id:string;provider:string;label:string;model:string};
+type Project = {id:string;name:string;description:string;repositoryUrl?:string;githubAccountId?:string|null;githubOwner?:string|null;githubRepo?:string|null;githubBranch?:string|null;githubCommitSha?:string|null;createdAt:string};
+type AIConnection={id:string;provider:string;label:string;model:string};\ntype GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};\ntype GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
 type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number}};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
-type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio';
+type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları';
 const studios = [
   { name: 'IDE Studio' as const, icon: Code2, desc: 'Kodla, çalıştır, hata ayıkla ve önizle.', tag: 'GELİŞTİRME' },
   { name: 'Error Center' as const, icon: Bug, desc: 'Hataları analiz et, AI ile düzelt ve yeniden test et.', tag: 'KALİTE' },
@@ -27,7 +27,7 @@ function Dashboard() {
   const [notice, setNotice] = useState('');
   const [projects,setProjects] = useState<Project[]>([]);
   const [projectBusy,setProjectBusy] = useState(false);
-  const [projectError,setProjectError] = useState('');
+  const [projectError,setProjectError] = useState('');\n  const [githubAccounts,setGithubAccounts]=useState<GithubAccount[]>([]);\n  const [githubAccountId,setGithubAccountId]=useState('');\n  const [githubRepos,setGithubRepos]=useState<GithubRepo[]>([]);\n  const [githubBusy,setGithubBusy]=useState(false);
   const [aiConnections,setAiConnections]=useState<AIConnection[]>([]);
   const [aiBusy,setAiBusy]=useState(false);
   const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);
@@ -49,6 +49,8 @@ function Dashboard() {
   useEffect(()=>{if(!ideProjectId)return;let alive=true;fetch(API+'/api/projects/'+ideProjectId+'/files',{credentials:'include'}).then(r=>r.ok?r.json():{files:[]}).then(d=>{if(!alive)return;const files=d.files||[];setIdeFiles(files.map((x:{path:string})=>x.path));const current=files.find((x:{path:string})=>x.path===idePath);if(current)setIdeCode(current.content);else setIdeCode(ideRuntime==='node'?'console.log("Merhaba Paiy!");\n':'print("Merhaba Paiy!")\n');}).catch(()=>{});return()=>{alive=false;};},[ideProjectId,idePath,ideRuntime]);
   useEffect(()=>{if(!ideProjectId||!idePath)return;let alive=true;fetch(API+'/api/projects/'+ideProjectId+'/file-versions?path='+encodeURIComponent(idePath),{credentials:'include'}).then(r=>r.ok?r.json():{versions:[]}).then(d=>{if(alive)setIdeVersions(d.versions||[]);}).catch(()=>{});return()=>{alive=false;};},[ideProjectId,idePath]);
   useEffect(()=>{if(!ideTaskId)return;const task=cloudTasks.find(t=>t.id===ideTaskId);if(!task||!task.result)return;const result=task.result;setIdeOutput('Durum: '+task.status+' | Çıkış kodu: '+String(result.exitCode??'-')+' | Süre: '+String(result.durationMs??'-')+' ms\n'+(result.stdout||'')+(result.stderr?'\n'+result.stderr:''));},[cloudTasks,ideTaskId]);
+  useEffect(()=>{let alive=true;fetch(API+'/api/github/accounts',{credentials:'include'}).then(r=>r.ok?r.json():{accounts:[]}).then(d=>{if(alive){const accounts=d.accounts||[];setGithubAccounts(accounts);setGithubAccountId(current=>current||accounts[0]?.id||'');}}).catch(()=>{});return()=>{alive=false;};},[]);
+  useEffect(()=>{if(!githubAccountId){setGithubRepos([]);return;}let alive=true;fetch(API+'/api/github/repositories?accountId='+encodeURIComponent(githubAccountId),{credentials:'include'}).then(r=>r.ok?r.json():{repositories:[]}).then(d=>{if(alive)setGithubRepos(d.repositories||[]);}).catch(()=>{});return()=>{alive=false;};},[githubAccountId]);
   useEffect(()=>{let alive=true;fetch(API+'/api/ai/connections',{credentials:'include'}).then(r=>r.ok?r.json():{connections:[]}).then(d=>{if(alive)setAiConnections(d.connections||[]);}).catch(()=>{});return()=>{alive=false;};},[]);
   const addAIConnection=async()=>{const provider=window.prompt('Sağlayıcı: openai, anthropic, google veya openai-compatible','openai');if(!provider||!['openai','anthropic','google','openai-compatible'].includes(provider))return;const label=window.prompt('Bağlantı adı',provider);if(!label)return;const model=window.prompt('Model adı',provider==='openai'?'gpt-4o-mini':provider==='anthropic'?'claude-3-5-sonnet-latest':provider==='google'?'gemini-2.0-flash':'model-name');if(!model)return;const apiKey=window.prompt('API anahtarı (sunucuda şifrelenerek saklanır)');if(!apiKey)return;setAiBusy(true);try{const r=await fetch(API+'/api/ai/connections',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,label,model,apiKey})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Bağlantı eklenemedi.');setAiConnections(c=>[d.connection,...c]);setNotice('AI bağlantısı güvenli şekilde kaydedildi.');}catch(e){setNotice(e instanceof Error?e.message:'AI bağlantısı eklenemedi.');}finally{setAiBusy(false);}};
   const createProject = async()=>{const name=window.prompt('Proje adı');if(!name?.trim())return;setProjectBusy(true);setProjectError('');try{const r=await fetch(API+'/api/projects',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.trim()})});const d=await r.json();if(!r.ok)throw new Error(d.error==='VALIDATION_ERROR'?'Proje bilgilerini kontrol et.':'Proje oluşturulamadı.');setProjects(p=>[d.project,...p]);setNotice('Proje başarıyla oluşturuldu.');}catch(e){setProjectError(e instanceof Error?e.message:'Sunucuya ulaşılamadı.');}finally{setProjectBusy(false);}};
@@ -59,6 +61,39 @@ function Dashboard() {
     if(!projects.length){setNotice('Arka plan görevi için önce bir proje oluşturmalısın.');return;}
     const text=prompt.trim();setQueueBusy(true);
     try{const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:projects[0].id,kind:'ai',payload:{connectionId:aiConnections[0].id,messages:[{role:'user',content:text}]}})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Görev kuyruğa alınamadı.');setCloudTasks(t=>[{id:d.task.id,projectId:projects[0].id,projectName:projects[0].name,kind:'ai',status:'queued',createdAt:new Date().toISOString()},...t]);setPrompt('');setNotice('AI görevi sunucu kuyruğuna alındı. Sunucu ve worker çalışır durumda kaldığı sürece sekmeyi kapatabilirsin.');}catch(e){setNotice(e instanceof Error?e.message:'Görev kuyruğa alınamadı.');}finally{setQueueBusy(false);}
+  };
+  const connectGithub=()=>{window.location.assign(API+'/api/github/connect');};
+  const disconnectGithub=async(id:string)=>{
+    if(!window.confirm('Bu GitHub hesabının depo erişimi kaldırılsın mı?'))return;
+    try{const r=await fetch(API+'/api/github/accounts/'+id,{method:'DELETE',credentials:'include'});if(!r.ok)throw new Error('GitHub hesabı kaldırılamadı.');setGithubAccounts(items=>items.filter(x=>x.id!==id));if(githubAccountId===id){setGithubAccountId(githubAccounts.find(x=>x.id!==id)?.id||'');}setNotice('GitHub hesabı bağlantısı kaldırıldı.');}
+    catch(e){setNotice(e instanceof Error?e.message:'GitHub hesabı kaldırılamadı.');}
+  };
+  const importGithubRepo=async(repo:GithubRepo)=>{
+    if(!githubAccountId||githubBusy)return;
+    const projectName=window.prompt('Paiy proje adı',repo.name);
+    if(!projectName?.trim())return;
+    setGithubBusy(true);
+    try{
+      const r=await fetch(API+'/api/github/repositories/import',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId:githubAccountId,repository:repo.fullName,projectName:projectName.trim()})});
+      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Depo içe aktarılamadı.');
+      const pr=await fetch(API+'/api/projects',{credentials:'include'});
+      if(pr.ok){const list=await pr.json();setProjects(list.projects||[]);}
+      setIdeProjectId(d.project.id);setActive('IDE Studio');setNotice(repo.fullName+' projesi '+d.importedFiles+' metin dosyasıyla içe aktarıldı. Atlanan dosya: '+d.skippedFiles+'.');
+    }catch(e){setNotice(e instanceof Error?e.message:'GitHub deposu içe aktarılamadı.');}
+    finally{setGithubBusy(false);}
+  };
+  const pushGithubProject=async(project:Project)=>{
+    if(!project.githubAccountId)return;
+    const message=window.prompt('Git commit mesajı','Update from DEV PLATFORM');
+    if(!message?.trim())return;
+    setGithubBusy(true);
+    try{
+      const r=await fetch(API+'/api/github/projects/'+project.id+'/push',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:message.trim()})});
+      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'GitHub push başarısız.');
+      setProjects(items=>items.map(item=>item.id===project.id?{...item,githubCommitSha:d.commitSha}:item));
+      setNotice('GitHub push başarılı: '+d.repository+' · '+d.commitSha.slice(0,8));
+    }catch(e){setNotice(e instanceof Error?e.message:'GitHub push başarısız.');}
+    finally{setGithubBusy(false);}
   };
   const saveIdeFile=async()=>{
     if(!ideProjectId){setNotice('Önce bir proje oluşturmalısın.');return false;}
@@ -132,7 +167,7 @@ function Dashboard() {
       <div className="nav-caption nav-gap">STÜDYOLAR</div>
       {studios.map(studio => <button key={studio.name} className={`nav-item ${active === studio.name ? 'selected' : ''}`} onClick={() => setActive(studio.name)}><studio.icon size={17}/>{studio.name}</button>)}
       <div className="nav-caption nav-gap">YÖNETİM</div>
-      <button className="nav-item" onClick={addAIConnection}><Bot size={17}/>AI bağlantıları</button>
+      <button className="nav-item" onClick={addAIConnection}><Bot size={17}/>AI bağlantıları</button>\n      <button className={`nav-item ${active==='GitHub Depoları'?'selected':''}`} onClick={()=>setActive('GitHub Depoları')}><Github size={17}/>GitHub depoları <span className="nav-number">{githubAccounts.length}</span></button>
       <button className="nav-item" onClick={() => setNotice('Bulut görevleri sağ paneldeki görev listesinden izlenebilir.')}><Workflow size={17}/>Bulut görevleri <span className="nav-number">{cloudTasks.length}</span></button>
       <button className="nav-item" onClick={() => setNotice('Ayarlar servisi sonraki aşamada eklenecek.')}><Settings2 size={17}/>Ayarlar</button>
       <div className="sidebar-bottom">
@@ -145,6 +180,17 @@ function Dashboard() {
       <div className="content">
         {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Bildirimi kapat"><X size={15}/></button></div>}
         <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> AI DESTEKLİ GELİŞTİRME ORTAMI</div><h1>{active === 'Genel Bakış' ? 'Geliştirme alanına hoş geldin.' : active}</h1><p>{active === 'Genel Bakış' ? 'Fikirlerini projelere dönüştür. Geliştirme araçların tek bir yerde.' : 'Çalışma alanını seç, projenin üretim sürecini yönet.'}</p></div><button className="primary-button" onClick={createProject} disabled={projectBusy}><Plus size={17}/> Yeni proje</button></section>
+        {active==='GitHub Depoları'&&<section className="github-hub">
+          <div className="github-hub-heading"><div><b><Github size={18}/> GitHub depo bağlantısı</b><p>GitHub ile oturum açmadan ayrı, açık izinli depo erişimi</p></div><button className="primary-button" onClick={connectGithub}><Github size={15}/> GitHub hesabı bağla</button></div>
+          <div className="github-account-list">
+            {githubAccounts.length?githubAccounts.map(account=><div className="github-account" key={account.id}><span className="github-avatar">{account.login.slice(0,1).toUpperCase()}</span><div><b>{account.login}</b><small>İzinler: {account.scopes||'scope bilgisi yok'}</small></div><button className="secondary-button" onClick={()=>disconnectGithub(account.id)}>Bağlantıyı kaldır</button></div>):<div className="github-empty"><Github size={24}/><b>Henüz bağlı GitHub hesabı yok</b><small>Depo listeleme ve push işlemleri için ayrıca yetki ver.</small></div>}
+          </div>
+          {githubAccounts.length>0&&<div className="github-repositories">
+            <div className="github-repositories-heading"><div><b>Erişilebilir depolar</b><small>İçe aktarmak için bir depo seç</small></div><select aria-label="GitHub hesabı" value={githubAccountId} onChange={e=>setGithubAccountId(e.target.value)}>{githubAccounts.map(account=><option key={account.id} value={account.id}>{account.login}</option>)}</select></div>
+            {githubRepos.length?githubRepos.map(repo=><div className="github-repo" key={repo.id}><div><b>{repo.fullName}</b><small>{repo.private?'Özel depo':'Herkese açık'} · Varsayılan branch: {repo.defaultBranch}</small></div><a href={repo.htmlUrl} target="_blank" rel="noreferrer">GitHub'da aç</a><button className="secondary-button" disabled={githubBusy} onClick={()=>importGithubRepo(repo)}>Paiy'e aktar</button></div>):<div className="github-empty"><small>Bu hesap için depo listesi boş veya henüz yüklenmedi.</small></div>}
+            <div className="github-import-note">İçe aktarma metin tabanlı dosyalarla sınırlıdır: en fazla 300 dosya, 5 MB toplam, dosya başına 200 KB. Binary dosyalar aktarılmaz. Push işlemi mevcut GitHub dosyalarını günceller; silinen dosyalar için silme yönetimi henüz eklenmedi.</div>
+          </div>}
+        </section>}
         {active==='IDE Studio'&&<section className="ide-workspace">
           <div className="ide-toolbar">
             <div><b><Code2 size={16}/> IDE Studio</b><small>Kaydedilen dosyalar ve izole kod çalıştırma</small></div>
@@ -176,7 +222,7 @@ function Dashboard() {
           <div className="studio-grid">{filtered.map(studio => <button key={studio.name} className="studio-card" onClick={() => setActive(studio.name)}><div className="studio-card-top"><span className="studio-icon"><studio.icon size={20}/></span><small>{studio.tag}</small></div><h3>{studio.name}</h3><p>{studio.desc}</p><div className="studio-open">Çalışma alanını aç <span>↗</span></div></button>)}</div>
         </section>
         <div className="bottom-grid">
-          <section className="panel"><div className="panel-heading"><div><h3>Projelerim</h3><p>Hesabına bağlı sunucu kayıtları.</p></div><button className="subtle-button" onClick={createProject}>Yeni proje</button></div>{projectError&&<div className="project-error">{projectError}</div>}{projects.length===0?<div className="empty"><span className="empty-icon"><FolderGit2 size={22}/></span><b>Henüz proje yok</b><p>İlk projen sunucuya kaydedilecek.</p><button className="secondary-button" onClick={createProject} disabled={projectBusy}><Plus size={15}/> Proje oluştur</button></div>:<div className="project-list">{projects.slice(0,6).map(p=><div className="project-entry" key={p.id}><span className="empty-icon"><FolderGit2 size={18}/></span><div><b>{p.name}</b><small>{p.description||'Açıklama eklenmemiş'}</small></div><time>{new Date(p.createdAt).toLocaleDateString('tr-TR')}</time></div>)}</div>}</section>
+          <section className="panel"><div className="panel-heading"><div><h3>Projelerim</h3><p>Hesabına bağlı sunucu kayıtları.</p></div><button className="subtle-button" onClick={createProject}>Yeni proje</button></div>{projectError&&<div className="project-error">{projectError}</div>}{projects.length===0?<div className="empty"><span className="empty-icon"><FolderGit2 size={22}/></span><b>Henüz proje yok</b><p>İlk projen sunucuya kaydedilecek.</p><button className="secondary-button" onClick={createProject} disabled={projectBusy}><Plus size={15}/> Proje oluştur</button></div>:<div className="project-list">{projects.slice(0,6).map(p=><div className="project-entry" key={p.id}><span className="empty-icon"><FolderGit2 size={18}/></span><div><b>{p.name}</b><small>{p.githubOwner&&p.githubRepo?p.githubOwner+'/'+p.githubRepo:p.description||'Açıklama eklenmemiş'}</small></div><time>{new Date(p.createdAt).toLocaleDateString('tr-TR')}</time>{p.githubAccountId&&<button className="secondary-button project-push-button" disabled={githubBusy} onClick={()=>pushGithubProject(p)}>GitHub'a gönder</button>}</div>)}</div>}</section>
           <section className="panel"><div className="panel-heading"><div><h3>Bulut görevleri</h3><p>Bilgisayarından bağımsız çalışan işler.</p></div><Cpu size={18} className="panel-accent"/></div>{cloudTasks.length===0?<div className="infra-hint"><Zap size={14}/> Henüz arka plan görevi yok.</div>:cloudTasks.slice(0,6).map(t=><div className="task-row" key={t.id}><span className={'task-dot '+(t.status==='completed'?'':'pending')}/><span>{t.projectName} · {t.kind}</span><small>{t.status}</small></div>)}</section>
         </div>
         <footer>DEV PLATFORM <span>·</span> İlk geliştirme sürümü <span>·</span> <a href="https://github.com/depo0749/Paiy" target="_blank" rel="noreferrer">Kaynak kod</a></footer>
