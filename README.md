@@ -27,7 +27,7 @@ Worker, Docker yönetim API'sine yalnızca Compose içindeki ayrı sandbox ağı
 4. Web arayüzü için proje kökünde npm install && npm run dev çalıştırın. Varsayılan API adresi http://localhost:4000, web geliştirme adresi http://localhost:5173 şeklindedir.
 5. API sağlık kontrolü: http://localhost:4000/health.
 
-Mevcut (önceden oluşturulmuş) veritabanlarında aşağıdaki migration dosyalarını sırasıyla bir kez uygulayın: 002_users_and_project_ownership.sql, 003_ai_connections.sql, 004_project_files.sql. Yeni veritabanlarında başlangıç şeması tabloları oluşturur.
+Mevcut (önceden oluşturulmuş) veritabanlarında aşağıdaki migration dosyalarını sırasıyla bir kez uygulayın: 002_users_and_project_ownership.sql, 003_ai_connections.sql, 004_project_files.sql ve 005_project_file_versions.sql. Yeni veritabanlarında başlangıç şeması tabloları oluşturur.
 
 Ayrıntılı API uç noktaları, örnek istekler ve güvenlik notları için apps/api/README.md dosyasına bakın.
 
