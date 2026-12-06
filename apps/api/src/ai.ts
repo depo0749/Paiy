@@ -1,15 +1,23 @@
 import {Router} from 'express';
 import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto';
-import https from 'node:https';
-import {lookup as dnsLookup} from 'node:dns/promises';
-import {isIP,type LookupFunction} from 'node:net';
 import {z} from 'zod';
 import {pool} from './db.js';
 import {config} from './config.js';
 import {connection as redis} from './queue.js';
 
-export const aiRouter=Router();
 import {postCompatibleJson,isSafeCompatibleBaseUrl} from './ai-network.js';
+export const aiRouter=Router();
+async function aiChatRateLimit(req:import('express').Request,res:import('express').Response,next:import('express').NextFunction){
+  try{
+    const id=res.locals.userId as string;
+    const bucket=Math.floor(Date.now()/60_000);
+    const key='rate:ai-chat:'+id+':'+bucket;
+    const count=await redis.incr(key);
+    if(count===1)await redis.expire(key,61);
+    if(count>30){res.setHeader('Retry-After','60');res.status(429).json({error:'AI_RATE_LIMITED',message:'Dakikada en fazla 30 doğrudan AI isteği gönderebilirsin.'});return;}
+    next();
+  }catch(e){next(e);}
+}
 const key=createHash('sha256').update(config.ENCRYPTION_KEY).digest();
 function encrypt(value:string){const iv=randomBytes(12);const cipher=createCipheriv('aes-256-gcm',key,iv);const body=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return [iv.toString('base64'),cipher.getAuthTag().toString('base64'),body.toString('base64')].join('.');}
 function decrypt(value:string){const [iv,tag,body]=value.split('.');if(!iv||!tag||!body)throw new Error('Stored AI credential is malformed');const decipher=createDecipheriv('aes-256-gcm',key,Buffer.from(iv,'base64'));decipher.setAuthTag(Buffer.from(tag,'base64'));return Buffer.concat([decipher.update(Buffer.from(body,'base64')),decipher.final()]).toString('utf8');}
