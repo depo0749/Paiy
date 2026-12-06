@@ -38,7 +38,7 @@ function Dashboard() {
     if (!prompt.trim()||aiBusy) return;
     const text=prompt.trim();setMessages(current=>[...current,text]);setPrompt('');
     if(!aiConnections.length){setNotice('Önce bir AI sağlayıcı bağlantısı eklemelisin.');return;}
-    setAiBusy(true);try{const r=await fetch(API+'/api/ai/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({connectionId:aiConnections[0].id,messages:[{role:'user',content:text}]})});const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'AI isteği başarısız.');setMessages(current=>[...current,d.message.content]);}catch(e){setMessages(current=>[...current,'Hata: '+(e instanceof Error?e.message:'AI yanıtı alınamadı.')]);}finally{setAiBusy(false);}
+    setAiBusy(true);try{const r=await fetch(API+'/api/ai/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({connectionId:aiConnections[0].id,messages:[...messages.slice(1).map((content,index)=>({role:index%2===0?'user' as const:'assistant' as const,content})),{role:'user',content:text}]})});const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'AI isteği başarısız.');setMessages(current=>[...current,d.message.content]);}catch(e){setMessages(current=>[...current,'Hata: '+(e instanceof Error?e.message:'AI yanıtı alınamadı.')]);}finally{setAiBusy(false);}
   };
   return <div className="shell">
     <aside className={`sidebar ${sidebarOpen ? '' : 'sidebar-hidden'}`}>
