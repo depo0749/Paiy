@@ -42,7 +42,8 @@ function Dashboard() {
   const [aiBusy,setAiBusy]=useState(false);
   const [errorProposals,setErrorProposals]=useState<AIProposal[]>([]);
   const [proposalBusy,setProposalBusy]=useState(false);
-  const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);\n  const [taskLogs,setTaskLogs]=useState<Record<string,{id:string;level:string;message:string;createdAt:string}[]>>({});
+  const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);
+  const [taskLogs,setTaskLogs]=useState<Record<string,{id:string;level:string;message:string;createdAt:string}[]>>({});
   const [queueBusy,setQueueBusy]=useState(false);
   const [ideProjectId,setIdeProjectId]=useState('');
   const [ideRuntime,setIdeRuntime]=useState<'node'|'python'>('node');
