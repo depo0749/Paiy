@@ -20,15 +20,17 @@ test('creates valid ustar headers and preserves a file body', () => {
   assert.equal(storedChecksum, headerChecksum(archive.subarray(0, 512)));
 });
 
-test('creates multiple entries with folder prefixes', () => {
+test('creates multiple entries and uses the USTAR prefix field for long nested paths', () => {
+  const longPrefix = 'longdir/'.repeat(12).slice(0, -1);
+  const longPath = longPrefix + '/util.py';
   const archive = createTar([
     { path: 'main.py', content: 'from src.util import value' },
-    { path: 'src/util.py', content: 'value = 42' },
+    { path: longPath, content: 'value = 42' },
   ]);
   const firstSize = Number.parseInt(archive.toString('ascii', 124, 136).replace(/\0.*$/, ''), 8);
   const secondOffset = 512 + Math.ceil(firstSize / 512) * 512;
   assert.equal(archive.toString('ascii', secondOffset, secondOffset + 7), 'util.py');
-  assert.equal(archive.toString('ascii', secondOffset + 345, secondOffset + 345 + 3), 'src');
+  assert.equal(archive.toString('ascii', secondOffset + 345, secondOffset + 345 + longPrefix.length), longPrefix);
 });
 
 test('rejects unsafe archive paths', () => {
