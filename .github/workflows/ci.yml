@@ -49,11 +49,7 @@ jobs:
             if curl -fsS http://localhost:4000/health >/dev/null 2>&1; then API_READY=true; break; fi
             sleep 2
           done
-          if [ "$API_READY" != true ]; then
-            docker compose ps
-            docker compose logs --no-color api worker
-            exit 1
-          fi
+          if [ "$API_READY" != true ]; then docker compose ps; docker compose logs --no-color api worker; exit 1; fi
           echo "SMOKE: API health OK"
           REGISTER_STATUS=$(curl -sS -o /tmp/paiy-register.json -w '%{http_code}' -c /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' \
             -d '{"email":"ci-smoke@example.com","password":"ci-smoke-password-123","displayName":"CI Smoke"}' \
@@ -67,18 +63,17 @@ jobs:
           PROJECT=$(jq -r '.project.id' /tmp/paiy-project.json)
           if [ -z "$PROJECT" ] || [ "$PROJECT" = "null" ]; then echo "Project ID missing: $(cat /tmp/paiy-project.json)"; exit 1; fi
           echo "SMOKE: project created $PROJECT"
-          FILE_STATUS=$(curl -sS -o /tmp/paiy-file-main.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
-            -d '{"path":"main.js","content":"const msg = require(\\u0027./message.js\\u0027); console.log(msg);"}' \
-            "http://localhost:4000/api/projects/$PROJECT/files")
-          if [ "$FILE_STATUS" != 200 ]; then echo "Node entrypoint save failed ($FILE_STATUS): $(cat /tmp/paiy-file-main.json)"; exit 1; fi
-          FILE_STATUS=$(curl -sS -o /tmp/paiy-file-message.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
-            -d '{"path":"message.js","content":"module.exports = \\u0027paiy-sandbox-ok\\u0027;"}' \
-            "http://localhost:4000/api/projects/$PROJECT/files")
-          if [ "$FILE_STATUS" != 200 ]; then echo "Node dependency save failed ($FILE_STATUS): $(cat /tmp/paiy-file-message.json)"; exit 1; fi
+          PROJECT="$PROJECT" node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-file-main.json",JSON.stringify({path:"main.js",content:"const msg = require(\\"./message.js\\"); console.log(msg);"}));'
+          FILE_STATUS=$(curl -sS -o /tmp/paiy-file-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
+            --data-binary @/tmp/paiy-file-main.json "http://localhost:4000/api/projects/$PROJECT/files")
+          if [ "$FILE_STATUS" != 200 ]; then echo "Node entrypoint save failed ($FILE_STATUS): $(cat /tmp/paiy-file-response.json)"; exit 1; fi
+          node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-file-message.json",JSON.stringify({path:"message.js",content:"module.exports = \\"paiy-sandbox-ok\\";"}));'
+          FILE_STATUS=$(curl -sS -o /tmp/paiy-file-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
+            --data-binary @/tmp/paiy-file-message.json "http://localhost:4000/api/projects/$PROJECT/files")
+          if [ "$FILE_STATUS" != 200 ]; then echo "Node dependency save failed ($FILE_STATUS): $(cat /tmp/paiy-file-response.json)"; exit 1; fi
           echo "SMOKE: Node multi-file workspace saved"
-          TASK_STATUS=$(curl -sS -o /tmp/paiy-node-task.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' \
-            -d "{\\"projectId\\":\\"$PROJECT\\",\\"kind\\":\\"build\\",\\"payload\\":{\\"runtime\\":\\"node\\",\\"entrypoint\\":\\"main.js\\"}}" \
-            http://localhost:4000/api/tasks)
+          PROJECT="$PROJECT" RUNTIME=node ENTRYPOINT=main.js node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-task.json",JSON.stringify({projectId:process.env.PROJECT,kind:"build",payload:{runtime:process.env.RUNTIME,entrypoint:process.env.ENTRYPOINT}}));'
+          TASK_STATUS=$(curl -sS -o /tmp/paiy-node-task.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-task.json http://localhost:4000/api/tasks)
           if [ "$TASK_STATUS" != 202 ]; then echo "Node task enqueue failed ($TASK_STATUS): $(cat /tmp/paiy-node-task.json)"; exit 1; fi
           TASK=$(jq -r '.task.id' /tmp/paiy-node-task.json)
           echo "SMOKE: Node task queued $TASK"
@@ -99,18 +94,15 @@ jobs:
           fi
           jq -e --arg id "$TASK" '.tasks[] | select(.id==$id and .status=="completed" and .result.exitCode==0 and (.result.stdout | contains("paiy-sandbox-ok")))' /tmp/paiy-task-list.json >/dev/null
           echo "SMOKE: Node sandbox execution passed"
-          FILE_STATUS=$(curl -sS -o /tmp/paiy-file-python.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
-            -d '{"path":"main.py","content":"import message; print(message.msg)"}' \
-            "http://localhost:4000/api/projects/$PROJECT/files")
-          if [ "$FILE_STATUS" != 200 ]; then echo "Python entrypoint save failed ($FILE_STATUS): $(cat /tmp/paiy-file-python.json)"; exit 1; fi
-          FILE_STATUS=$(curl -sS -o /tmp/paiy-file-python-module.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
-            -d '{"path":"message.py","content":"msg = \\"paiy-python-ok\\""}' \
-            "http://localhost:4000/api/projects/$PROJECT/files")
-          if [ "$FILE_STATUS" != 200 ]; then echo "Python dependency save failed ($FILE_STATUS): $(cat /tmp/paiy-file-python-module.json)"; exit 1; fi
+          node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-file-python.json",JSON.stringify({path:"main.py",content:"import message; print(message.msg)"}));'
+          FILE_STATUS=$(curl -sS -o /tmp/paiy-file-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' --data-binary @/tmp/paiy-file-python.json "http://localhost:4000/api/projects/$PROJECT/files")
+          if [ "$FILE_STATUS" != 200 ]; then echo "Python entrypoint save failed ($FILE_STATUS): $(cat /tmp/paiy-file-response.json)"; exit 1; fi
+          node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-file-python-module.json",JSON.stringify({path:"message.py",content:"msg = \\"paiy-python-ok\\""}));'
+          FILE_STATUS=$(curl -sS -o /tmp/paiy-file-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' --data-binary @/tmp/paiy-file-python-module.json "http://localhost:4000/api/projects/$PROJECT/files")
+          if [ "$FILE_STATUS" != 200 ]; then echo "Python dependency save failed ($FILE_STATUS): $(cat /tmp/paiy-file-response.json)"; exit 1; fi
           echo "SMOKE: Python multi-file workspace saved"
-          TASK_STATUS=$(curl -sS -o /tmp/paiy-python-task.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' \
-            -d "{\\"projectId\\":\\"$PROJECT\\",\\"kind\\":\\"build\\",\\"payload\\":{\\"runtime\\":\\"python\\",\\"entrypoint\\":\\"main.py\\"}}" \
-            http://localhost:4000/api/tasks)
+          PROJECT="$PROJECT" RUNTIME=python ENTRYPOINT=main.py node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-task.json",JSON.stringify({projectId:process.env.PROJECT,kind:"build",payload:{runtime:process.env.RUNTIME,entrypoint:process.env.ENTRYPOINT}}));'
+          TASK_STATUS=$(curl -sS -o /tmp/paiy-python-task.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-task.json http://localhost:4000/api/tasks)
           if [ "$TASK_STATUS" != 202 ]; then echo "Python task enqueue failed ($TASK_STATUS): $(cat /tmp/paiy-python-task.json)"; exit 1; fi
           TASK=$(jq -r '.task.id' /tmp/paiy-python-task.json)
           echo "SMOKE: Python task queued $TASK"
