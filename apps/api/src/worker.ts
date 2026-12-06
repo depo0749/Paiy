@@ -5,6 +5,7 @@ import { pool } from './db.js';
 import { executeAIWorkflow, type AIMessage } from './ai.js';
 import type { AIWorkflowMode } from './ai-workflow-policy.js';
 import { executeSandbox } from './sandbox.js';
+import { appendConversationMessage } from './conversations.js';
 
 type TaskData = { taskId: string; projectId: string; payload: Record<string, unknown> };
 type LogLevel = 'info' | 'warn' | 'error';
@@ -75,7 +76,15 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
         await writeTaskLog(taskId,'info','AI checkpoint kaydedildi: '+key);
       });
       await pool.query("UPDATE tasks SET status='completed',result=$1,error=NULL,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$2", [JSON.stringify(output), taskId]);
-      await writeTaskLog(taskId,'info','AI orkestrasyonu tamamlandı; sonuç görev kaydına yazıldı.');
+      const conversationText=JSON.stringify(output,null,2);
+      await appendConversationMessage(pool,{
+        projectId,
+        taskId,
+        role:'assistant',
+        content:conversationText.slice(0,30_000),
+        connectionId:connectionIds[0]??null,
+      });
+      await writeTaskLog(taskId,'info','AI orkestrasyonu tamamlandı; sonuç görev ve proje sohbet geçmişine yazıldı.');
 
       return output;
     }
