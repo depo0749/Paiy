@@ -77,14 +77,20 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
       });
       await pool.query("UPDATE tasks SET status='completed',result=$1,error=NULL,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$2", [JSON.stringify(output), taskId]);
       const conversationText=JSON.stringify(output,null,2);
-      await appendConversationMessage(pool,{
-        projectId,
-        taskId,
-        role:'assistant',
-        content:conversationText.slice(0,30_000),
-        connectionId:connectionIds[0]??null,
-      });
-      await writeTaskLog(taskId,'info','AI orkestrasyonu tamamlandı; sonuç görev ve proje sohbet geçmişine yazıldı.');
+      try{
+        await appendConversationMessage(pool,{
+          projectId,
+          taskId,
+          role:'assistant',
+          content:conversationText.slice(0,30_000),
+          connectionId:connectionIds[0]??null,
+        });
+        await writeTaskLog(taskId,'info','AI orkestrasyonu tamamlandı; sonuç görev ve proje sohbet geçmişine yazıldı.');
+      }catch(conversationError){
+        const detail=conversationError instanceof Error?conversationError.message:'UNKNOWN_CONVERSATION_STORAGE_ERROR';
+        await writeTaskLog(taskId,'warn','AI görevi tamamlandı ancak sohbet geçmişine yazılamadı: '+detail).catch(()=>undefined);
+        console.error('AI task result could not be appended to project conversation:',taskId,conversationError);
+      }
 
       return output;
     }
