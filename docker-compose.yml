@@ -56,13 +56,42 @@ services:
     environment:
       DATABASE_URL: postgres://devplatform:${POSTGRES_PASSWORD:-change-this-local-password}@postgres:5432/devplatform
       REDIS_URL: redis://redis:6379
+      SANDBOX_DOCKER_HOST: http://sandbox-engine:2375
+    networks:
+      - default
+      - sandbox
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+      sandbox-engine:
+        condition: service_healthy
+    restart: unless-stopped
+
+  sandbox-engine:
+    image: docker:29.10.1-dind-rootless
+    privileged: true
+    environment:
+      DOCKER_TLS_CERTDIR: ""
+    command: ["dockerd"]
+    volumes:
+      - sandbox_data:/home/rootless/.local/share/docker
+    networks:
+      - sandbox
+    healthcheck:
+      test: ["CMD-SHELL", "docker info >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
     restart: unless-stopped
 
 volumes:
   postgres_data:
   redis_data:
+  sandbox_data:
+
+networks:
+  sandbox:
+    internal: true
