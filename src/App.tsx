@@ -40,7 +40,7 @@ function Dashboard() {
   const [selectedAIConnectionIds,setSelectedAIConnectionIds]=useState<string[]>([]);
   const [aiWorkflowMode,setAiWorkflowMode]=useState<AIWorkflowMode>('single');
   const [aiBusy,setAiBusy]=useState(false);
-  const [errorProposals,setErrorProposals]=useState<AIProposal>[]>([]);
+  const [errorProposals,setErrorProposals]=useState<AIProposal[]>([]);
   const [proposalBusy,setProposalBusy]=useState(false);
   const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);
   const [queueBusy,setQueueBusy]=useState(false);
