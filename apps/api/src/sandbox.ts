@@ -76,8 +76,9 @@ export async function executeSandbox(
 
   const image = images[runtime];
   await ensureImage(image);
-  const archive = createTar(files);
   const executable = runtime === 'node' ? 'node' : 'python';
+  const readyMarker = '.paiy-ready-' + randomUUID();
+  const archive = createTar([...files, { path: readyMarker, content: '' }]);
   const containerName = 'paiy-run-' + randomUUID();
   const startedAt = Date.now();
 
@@ -88,8 +89,8 @@ export async function executeSandbox(
       Image: image,
       User: '65534:65534',
       WorkingDir: '/workspace',
-      Env: ['PAIY_ENTRYPOINT=/workspace/' + safeEntrypoint, 'HOME=/tmp', 'PYTHONDONTWRITEBYTECODE=1'],
-      Cmd: ['sh', '-lc', `timeout -s KILL 20s ${executable} "$PAIY_ENTRYPOINT"`],
+      Env: ['PAIY_ENTRYPOINT=/workspace/' + safeEntrypoint, 'PAIY_READY_MARKER=' + readyMarker, 'HOME=/tmp', 'PYTHONDONTWRITEBYTECODE=1'],
+      Cmd: ['sh', '-lc', `while [ ! -f "/workspace/$PAIY_READY_MARKER" ]; do sleep 0.1; done; timeout -s KILL 20s ${executable} "$PAIY_ENTRYPOINT"`],
       Tty: true,
       AttachStdout: true,
       AttachStderr: true,
@@ -115,12 +116,14 @@ export async function executeSandbox(
   if (!Id) throw new Error('SANDBOX_CONTAINER_CREATE_FAILED');
 
   try {
+    // Start first so Docker mounts the writable, size-limited tmpfs. The
+    // final random marker in the uploaded archive releases the entrypoint.
+    await request('/containers/' + Id + '/start', { method: 'POST' }, 10_000);
     await request('/containers/' + Id + '/archive?path=%2Fworkspace', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/x-tar' },
       body: new Uint8Array(archive),
     }, 30_000);
-    await request('/containers/' + Id + '/start', { method: 'POST' }, 10_000);
     let waitResponse: Response;
     try {
       waitResponse = await request('/containers/' + Id + '/wait?condition=not-running', { method: 'POST' }, 30_000);
