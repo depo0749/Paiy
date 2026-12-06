@@ -144,7 +144,7 @@ export async function executeSandbox(
         AttachStdout: true,
         AttachStderr: true,
         Tty: true,
-        Cmd: ['sh', '-lc', 'mkdir -p /tmp/paiy-workspace && cp -a /workspace/. /tmp/paiy-workspace/ && chown -R 65534:65534 /tmp/paiy-workspace && chmod -R u+rwX,go+rX /tmp/paiy-workspace'],
+        Cmd: ['sh', '-lc', 'mkdir -p /tmp/paiy-workspace && cp -R /workspace/. /tmp/paiy-workspace/ && chmod -R a+rwX /tmp/paiy-workspace'],
       }),
     });
     const prepare = await prepareCreated.json() as { Id?: string };
