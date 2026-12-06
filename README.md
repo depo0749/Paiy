@@ -42,7 +42,7 @@ Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `0
 - Unity 3D Studio, gerçek Minecraft runtime/test sunucusu ve 2D/3D Game Studio motor yürütücüleri.
 - AI ajan adımları için kalıcı checkpoint, worker heartbeat, görev logları ve başarısız görevleri yeniden kuyruğa alma uygulanmıştır. Kullanıcı tarafından pause/resume, genel görev/workspace checkpoint-restore, object storage ve otomatik yedekleme henüz yok.
  
-Bu sürümde Unity, Minecraft ve Game Studio kartları henüz çalışan motorlar değildir; bu görevler desteklenmeyen executor nedeniyle `blocked` durumunda görünür. CI, Docker Compose biçimini, frontend/API derlemelerini, API testlerini ve yüksek önem seviyesindeki npm audit bulgularını doğrular; gerçek Docker sandbox runtime uçtan uca testi ayrıca yapılmalıdır.
+Bu sürümde Unity, Minecraft ve Game Studio kartları henüz çalışan motorlar değildir; bu görevler desteklenmeyen executor nedeniyle `blocked` durumunda görünür. CI, Docker Compose biçimini, frontend/API derlemelerini, API unit testlerini, yüksek önem seviyesindeki npm audit bulgularını ve Node/Python için gerçek Docker sandbox yürütmesini uçtan uca doğrular.
 
 ## Üretim güvenliği
 
