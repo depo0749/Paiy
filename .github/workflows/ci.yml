@@ -71,10 +71,10 @@ jobs:
           curl -fsS -b /tmp/paiy-ci-cookies.txt http://localhost:4000/api/tasks |
             jq -e --arg id "$TASK" '.tasks[] | select(.id==$id and .status=="completed" and .result.exitCode==0 and (.result.stdout | contains("paiy-sandbox-ok")))' >/dev/null
           curl -fsS -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
-            -d '{"path":"main.py","content":"from message import msg\\nprint(msg)"}' \
+            -d '{"path":"main.py","content":"import message; print(message.msg)"}' \
             "http://localhost:4000/api/projects/$PROJECT/files" >/dev/null
           curl -fsS -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
-            -d '{"path":"message.py","content":"msg = \\u0027paiy-python-ok\\u0027"}' \
+            -d '{"path":"message.py","content":"msg = \"paiy-python-ok\""}' \
             "http://localhost:4000/api/projects/$PROJECT/files" >/dev/null
           TASK=$(curl -fsS -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' \
             -d "{\"projectId\":\"$PROJECT\",\"kind\":\"build\",\"payload\":{\"runtime\":\"python\",\"entrypoint\":\"main.py\"}}" \
