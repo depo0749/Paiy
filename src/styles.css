@@ -104,3 +104,26 @@
 .task-result pre{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#0c111b;border:1px solid #30384c;border-radius:6px;padding:8px;color:#bdc8da;font:8px/1.5 'SFMono-Regular',Consolas,monospace}
 .task-row{flex-wrap:wrap}
 @media(max-width:560px){.composer-actions{flex-wrap:wrap}.composer-actions select{max-width:unset;flex:1}}
+
+.error-proposal-button{margin-left:6px}
+.error-proposals{margin-top:14px;padding-top:12px;border-top:1px solid #493642}
+.error-proposals-title{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-bottom:9px}
+.error-proposals-title>b{font-size:10px;color:#e1ddeb}
+.error-proposals-title>small{font-size:8px;color:#8c8292}
+.error-proposal{margin-top:9px;padding:11px;border:1px solid #453b53;border-radius:9px;background:#171724}
+.error-proposal-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:9px}
+.error-proposal-top>b{font-size:10px;line-height:1.45;color:#e0d9ec}
+.proposal-status{font-size:8px;padding:4px 7px;border-radius:5px;white-space:nowrap;background:#343242;color:#bcb0ce}
+.proposal-status.pending{background:#3c3424;color:#f1d39b}
+.proposal-status.approved{background:#20382f;color:#a2dbb5}
+.proposal-status.rejected{background:#38252d;color:#e2a4ad}
+.proposal-status.stale{background:#3d2b22;color:#f0b78d}
+.error-proposal details{border-top:1px solid #302c3b;padding:7px 0}
+.error-proposal details summary{cursor:pointer;color:#c7b9f2;font-size:9px}
+.proposal-diff{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:7px}
+.proposal-diff>div{min-width:0}
+.proposal-diff>div>b{font-size:8px;letter-spacing:.7px;color:#9099ad}
+.proposal-diff pre{margin:5px 0 0;padding:8px;max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#0d111a;border:1px solid #303445;border-radius:6px;color:#bac4d7;font:8px/1.5 'SFMono-Regular',Consolas,monospace}
+.proposal-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:10px}
+.proposal-actions .secondary-button,.proposal-actions .primary-button{margin:0;padding:7px 10px;font-size:9px}
+@media(max-width:600px){.proposal-diff{grid-template-columns:1fr}.error-proposal-top{flex-direction:column}.error-proposal-button{margin:6px 0 0}}
