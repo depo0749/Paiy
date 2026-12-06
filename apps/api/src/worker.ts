@@ -2,6 +2,7 @@ import { Worker, type Job } from 'bullmq';
 import { connection } from './queue.js';
 import { pool } from './db.js';
 import { executeAI, type AIMessage } from './ai.js';
+import { executeSandbox } from './sandbox.js';
 
 type TaskData = { taskId: string; projectId: string; payload: Record<string, unknown> };
 const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>) => {
@@ -11,7 +12,9 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
     [taskId, projectId],
   );
   if (!task.rowCount) throw new Error('TASK_NOT_FOUND');
-  if (task.rows[0].status === 'completed') return task.rows[0].result ?? { alreadyCompleted: true };
+  if (task.rows[0].status === 'completed' || task.rows[0].status === 'failed') {
+    return { alreadyFinalized: true, status: task.rows[0].status };
+  }
   await pool.query(
     "UPDATE tasks SET status='running',attempts=attempts+1,error=NULL,updated_at=NOW() WHERE id=$1",
     [taskId],
@@ -31,11 +34,27 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
         return { role: m.role, content: m.content } as AIMessage;
       });
       output = await executeAI(connectionId, task.rows[0].owner_id, messages);
-    } else {
-      throw new Error('EXECUTOR_NOT_CONFIGURED:' + task.rows[0].kind);
+      await pool.query("UPDATE tasks SET status='completed',result=$1,error=NULL,updated_at=NOW() WHERE id=$2", [JSON.stringify(output), taskId]);
+      return output;
     }
-    await pool.query("UPDATE tasks SET status='completed',result=$1,error=NULL,updated_at=NOW() WHERE id=$2", [JSON.stringify(output), taskId]);
-    return output;
+
+    if (task.rows[0].kind === 'build' || task.rows[0].kind === 'test') {
+      const runtime = payload.runtime;
+      const code = payload.code;
+      if ((runtime !== 'node' && runtime !== 'python') || typeof code !== 'string') {
+        throw new Error('CODE_TASK_REQUIRES_NODE_OR_PYTHON_SOURCE');
+      }
+      output = await executeSandbox(runtime, code);
+      const result = output as { exitCode: number };
+      const succeeded = result.exitCode === 0;
+      await pool.query(
+        'UPDATE tasks SET status=$1,result=$2,error=$3,updated_at=NOW() WHERE id=$4',
+        [succeeded ? 'completed' : 'failed', JSON.stringify(output), succeeded ? null : 'PROCESS_EXIT_' + result.exitCode, taskId],
+      );
+      return output;
+    }
+
+    throw new Error('EXECUTOR_NOT_CONFIGURED:' + task.rows[0].kind);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown worker error';
     const terminal = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
@@ -45,7 +64,7 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
     );
     throw error;
   }
-}, { connection, concurrency: 4, stalledInterval: 30_000, maxStalledCount: 2 });
+}, { connection, concurrency: 2, stalledInterval: 30_000, maxStalledCount: 2 });
 
 worker.on('completed', (job) => console.log('Task processed:', job.id));
 worker.on('failed', (job, error) => console.error('Task failed:', job?.id, error.message));
