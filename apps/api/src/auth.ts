@@ -1,17 +1,20 @@
-import {Router,type Response} from 'express';
+import {Router,type Response,type Request,type NextFunction} from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
 import {pool} from './db.js';
 import {config} from './config.js';
 import {connection} from './queue.js';
 export const authRouter=Router();
 const cookie='paiy_session';
+const githubStateCookie='paiy_github_oauth_state';
+const githubStateCookieOptions={httpOnly:true,secure:config.COOKIE_SECURE==='true',sameSite:'lax' as const,path:'/api/auth/github/callback',maxAge:10*60*1000};
+function authRateLimit(scope:string,limit:number,windowSeconds:number){return async(req:Request,res:Response,next:NextFunction)=>{try{const bucket=Math.floor(Date.now()/1000/windowSeconds);const key='rate:auth:'+scope+':'+req.ip+':'+bucket;const count=await connection.incr(key);if(count===1)await connection.expire(key,windowSeconds+1);if(count>limit){res.setHeader('Retry-After',String(windowSeconds));res.status(429).json({error:'RATE_LIMITED',message:'Çok fazla deneme yapıldı. Bir süre sonra tekrar dene.'});return;}next();}catch(e){next(e);}};}
 const cookieOptions={httpOnly:true,secure:config.COOKIE_SECURE==='true',sameSite:'lax' as const,path:'/',maxAge:7*86400000};
 const setSession=(res:Response,id:string)=>res.cookie(cookie,jwt.sign({sub:id},config.JWT_SECRET,{expiresIn:'7d',issuer:'paiy-api'}),cookieOptions);
 const view=(u:Record<string,unknown>)=>({id:u.id,email:u.email,displayName:u.display_name,githubLogin:u.github_login,avatarUrl:u.avatar_url});
-authRouter.post('/register',async(req,res,next)=>{
+authRouter.post('/register',authRateLimit('register',5,3600),async(req,res,next)=>{
  const p=z.object({email:z.string().trim().email().max(320),password:z.string().min(10).max(128),displayName:z.string().trim().min(2).max(120)}).safeParse(req.body);
  if(!p.success){res.status(400).json({error:'VALIDATION_ERROR',details:p.error.flatten()});return;}
  try{const {email,password,displayName}=p.data;const hash=await bcrypt.hash(password,12);
@@ -19,8 +22,8 @@ authRouter.post('/register',async(req,res,next)=>{
  setSession(res,q.rows[0].id);res.status(201).json({user:view(q.rows[0])});
  }catch(e){if((e as {code?:string}).code==='23505'){res.status(409).json({error:'EMAIL_ALREADY_EXISTS'});return;}next(e);}
 });
-authRouter.post('/login',async(req,res,next)=>{
- const p=z.object({email:z.string().email(),password:z.string().min(1).max(128)}).safeParse(req.body);
+authRouter.post('/login',authRateLimit('login',10,900),async(req,res,next)=>{
+ const p=z.object({email:z.string().trim().email().max(320),password:z.string().min(1).max(128)}).safeParse(req.body);
  if(!p.success){res.status(400).json({error:'VALIDATION_ERROR'});return;}
  try{const q=await pool.query('SELECT id,email,display_name,github_login,avatar_url,password_hash FROM users WHERE email=$1',[p.data.email.toLowerCase()]);
  const u=q.rows[0];if(!u?.password_hash||!(await bcrypt.compare(p.data.password,u.password_hash))){res.status(401).json({error:'INVALID_CREDENTIALS'});return;}
@@ -35,15 +38,17 @@ authRouter.get('/me',async(req,res,next)=>{
  if(!q.rowCount){res.status(401).json({error:'UNAUTHENTICATED'});return;}res.json({user:view(q.rows[0])});
  }catch(e){if(e instanceof jwt.JsonWebTokenError){res.status(401).json({error:'UNAUTHENTICATED'});return;}next(e);}
 });
-authRouter.get('/github',async(_req,res)=>{
+authRouter.get('/github',authRateLimit('github',15,900),async(_req,res)=>{
  if(!config.GITHUB_CLIENT_ID||!config.GITHUB_CLIENT_SECRET){res.status(503).json({error:'GITHUB_OAUTH_NOT_CONFIGURED'});return;}
- const state=randomBytes(32).toString('hex');await connection.set('oauth:github:'+state,'1','EX',600);
+ const state=randomBytes(32).toString('hex');await connection.set('oauth:github:'+state,'1','EX',600);res.cookie(githubStateCookie,state,githubStateCookieOptions);
  const q=new URLSearchParams({client_id:config.GITHUB_CLIENT_ID,redirect_uri:config.GITHUB_CALLBACK_URL,scope:'read:user user:email',state});
  res.redirect('https://github.com/login/oauth/authorize?'+q.toString());
 });
 authRouter.get('/github/callback',async(req,res)=>{
- const code=typeof req.query.code==='string'?req.query.code:'';const state=typeof req.query.state==='string'?req.query.state:'';
- if(!code||!state||!(await connection.getdel('oauth:github:'+state))){res.redirect(config.FRONTEND_URL+'/?auth=github_state_error');return;}
+ const code=typeof req.query.code==='string'?req.query.code:'';const state=typeof req.query.state==='string'?req.query.state:'';const cookieState=typeof req.cookies?.[githubStateCookie]==='string'?req.cookies[githubStateCookie]:'';
+ res.clearCookie(githubStateCookie,{httpOnly:true,secure:config.COOKIE_SECURE==='true',sameSite:'lax',path:'/api/auth/github/callback'});
+ const stateMatches=!!state&&!!cookieState&&Buffer.byteLength(state)===Buffer.byteLength(cookieState)&&timingSafeEqual(Buffer.from(state),Buffer.from(cookieState));
+ if(!code||!stateMatches||!(await connection.getdel('oauth:github:'+state))){res.redirect(config.FRONTEND_URL+'/?auth=github_state_error');return;}
  try{
  const tr=await fetch('https://github.com/login/oauth/access_token',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({client_id:config.GITHUB_CLIENT_ID,client_secret:config.GITHUB_CLIENT_SECRET,code,redirect_uri:config.GITHUB_CALLBACK_URL})});
  const td=await tr.json() as {access_token?:string};if(!tr.ok||!td.access_token)throw new Error('OAuth exchange failed');
