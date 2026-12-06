@@ -1,4 +1,5 @@
 import { Worker, type Job } from 'bullmq';
+import { randomUUID } from 'node:crypto';
 import { connection } from './queue.js';
 import { pool } from './db.js';
 import { executeAIWorkflow, type AIMessage } from './ai.js';
@@ -6,6 +7,10 @@ import type { AIWorkflowMode } from './ai-workflow-policy.js';
 import { executeSandbox } from './sandbox.js';
 
 type TaskData = { taskId: string; projectId: string; payload: Record<string, unknown> };
+type LogLevel = 'info' | 'warn' | 'error';
+async function writeTaskLog(taskId:string,level:LogLevel,message:string):Promise<void>{
+  await pool.query('INSERT INTO task_logs(id,task_id,level,message) VALUES($1,$2,$3,$4)',[randomUUID(),taskId,level,message.slice(0,2000)]);
+}
 const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>) => {
   const { taskId, projectId, payload } = job.data;
   const task = await pool.query(
@@ -18,13 +23,18 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
   }
   if (!['ai','build','test'].includes(task.rows[0].kind)) {
     const reason = 'EXECUTOR_NOT_CONFIGURED:' + task.rows[0].kind;
-    await pool.query("UPDATE tasks SET status='blocked',error=$1,updated_at=NOW() WHERE id=$2", [reason, taskId]);
+    await pool.query("UPDATE tasks SET status='blocked',error=$1,progress=100,finished_at=NOW(),heartbeat_at=NOW(),updated_at=NOW() WHERE id=$2", [reason, taskId]);
+    await writeTaskLog(taskId,'warn','Yürütücü henüz kurulmadı; görev blocked durumuna alındı.');
     return { status: 'blocked', reason };
   }
+  const resumed=task.rows[0].status==='running';
   await pool.query(
-    "UPDATE tasks SET status='running',attempts=attempts+1,error=NULL,updated_at=NOW() WHERE id=$1",
+    "UPDATE tasks SET status='running',attempts=attempts+1,error=NULL,started_at=COALESCE(started_at,NOW()),heartbeat_at=NOW(),progress=GREATEST(progress,1),finished_at=NULL,updated_at=NOW() WHERE id=$1",
     [taskId],
   );
+  await writeTaskLog(taskId,'info',resumed?'Worker görevi yeniden teslim aldı; kalıcı proje dosyaları korunuyor.':'Worker görevi başlattı.');
+  const heartbeatTimer=setInterval(()=>{pool.query('UPDATE tasks SET heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1 AND status=\'running\'',[taskId]).catch(error=>console.error('Task heartbeat failed:',taskId,error));},15_000);
+  heartbeatTimer.unref();
   try {
     let output: unknown;
     if (task.rows[0].kind === 'ai') {
@@ -43,8 +53,12 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
         if (!['system','user','assistant'].includes(String(m.role)) || typeof m.content !== 'string' || !m.content.length || m.content.length > 30000) throw new Error('INVALID_AI_MESSAGE');
         return { role: m.role, content: m.content } as AIMessage;
       });
+      await pool.query('UPDATE tasks SET progress=10,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+      await writeTaskLog(taskId,'info',`AI ${mode} akışı başlatıldı; ${connectionIds.length} ajan seçildi.`);
       output = await executeAIWorkflow(connectionIds, task.rows[0].owner_id, messages, mode);
-      await pool.query("UPDATE tasks SET status='completed',result=$1,error=NULL,updated_at=NOW() WHERE id=$2", [JSON.stringify(output), taskId]);
+      await pool.query("UPDATE tasks SET status='completed',result=$1,error=NULL,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$2", [JSON.stringify(output), taskId]);
+      await writeTaskLog(taskId,'info','AI orkestrasyonu tamamlandı; sonuç görev kaydına yazıldı.');
+
       return output;
     }
 
@@ -56,18 +70,19 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
       if (runtime !== 'node' && runtime !== 'python') {
         throw new Error('CODE_TASK_REQUIRES_NODE_OR_PYTHON_RUNTIME');
       }
-      const workspace = await pool.query(
+      await pool.query('UPDATE tasks SET progress=5,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);\n      await writeTaskLog(taskId,'info',`Proje çalışma alanı ${runtime} yürütücüsü için hazırlanıyor.`);\n      const workspace = await pool.query(
         'SELECT path,content FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 300',
         [projectId],
       );
       if (!workspace.rowCount) throw new Error('PROJECT_WORKSPACE_EMPTY');
-      output = await executeSandbox(runtime, workspace.rows, entrypoint);
+      await pool.query('UPDATE tasks SET progress=20,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);\n      await writeTaskLog(taskId,'info',`İzole sandbox başlatılıyor: ${entrypoint}.`);\n      output = await executeSandbox(runtime, workspace.rows, entrypoint);
       const result = output as { exitCode: number };
       const succeeded = result.exitCode === 0;
       await pool.query(
-        'UPDATE tasks SET status=$1,result=$2,error=$3,updated_at=NOW() WHERE id=$4',
+        'UPDATE tasks SET status=$1,result=$2,error=$3,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$4',
         [succeeded ? 'completed' : 'failed', JSON.stringify(output), succeeded ? null : 'PROCESS_EXIT_' + result.exitCode, taskId],
       );
+      await writeTaskLog(taskId,succeeded?'info':'error',`Sandbox tamamlandı: exitCode=${result.exitCode}.`);
       return output;
     }
 
@@ -76,10 +91,13 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
     const message = error instanceof Error ? error.message : 'Unknown worker error';
     const terminal = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
     await pool.query(
-      "UPDATE tasks SET status=$1,error=$2,updated_at=NOW() WHERE id=$3",
+      "UPDATE tasks SET status=$1,error=$2,heartbeat_at=NOW(),finished_at=CASE WHEN $1='failed' THEN NOW() ELSE NULL END,updated_at=NOW() WHERE id=$3",
       [terminal ? 'failed' : 'queued', message.slice(0, 2000), taskId],
     );
+    await writeTaskLog(taskId,terminal?'error':'warn',`Worker hatası: ${message.slice(0,1700)}`);
     throw error;
+  } finally {
+    clearInterval(heartbeatTimer);
   }
 }, { connection, concurrency: 2, stalledInterval: 30_000, maxStalledCount: 2 });
 
@@ -91,9 +109,9 @@ worker.on('failed', async (job, error) => {
   const attemptsExhausted = job.attemptsMade >= (job.opts.attempts ?? 1);
   if (stalledOut || attemptsExhausted) {
     await pool.query(
-      "UPDATE tasks SET status='failed',error=COALESCE(error,$2),updated_at=NOW() WHERE id=$1 AND status IN ('queued','running')",
+      "UPDATE tasks SET status='failed',error=COALESCE(error,$2),finished_at=NOW(),heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1 AND status IN ('queued','running')",
       [job.data.taskId, ('WORKER_TERMINATED:' + error.message).slice(0, 2000)],
-    ).catch((dbError) => console.error('Could not finalize failed task:', dbError));
+    ).catch((dbError) => console.error('Could not finalize failed task:', dbError));\n    await writeTaskLog(job.data.taskId,'error','Worker görevi tamamlayamadı; stalled/retry sınırına ulaşıldı.').catch((dbError)=>console.error('Could not store final task log:',dbError));
   }
 });
 worker.on('error', (error) => console.error('Worker error:', error));
