@@ -45,11 +45,18 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
 
     if (task.rows[0].kind === 'build' || task.rows[0].kind === 'test') {
       const runtime = payload.runtime;
-      const code = payload.code;
-      if ((runtime !== 'node' && runtime !== 'python') || typeof code !== 'string') {
-        throw new Error('CODE_TASK_REQUIRES_NODE_OR_PYTHON_SOURCE');
+      const entrypoint = typeof payload.entrypoint === 'string'
+        ? payload.entrypoint
+        : runtime === 'python' ? 'main.py' : 'main.js';
+      if (runtime !== 'node' && runtime !== 'python') {
+        throw new Error('CODE_TASK_REQUIRES_NODE_OR_PYTHON_RUNTIME');
       }
-      output = await executeSandbox(runtime, code);
+      const workspace = await pool.query(
+        'SELECT path,content FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 300',
+        [projectId],
+      );
+      if (!workspace.rowCount) throw new Error('PROJECT_WORKSPACE_EMPTY');
+      output = await executeSandbox(runtime, workspace.rows, entrypoint);
       const result = output as { exitCode: number };
       const succeeded = result.exitCode === 0;
       await pool.query(
