@@ -48,19 +48,15 @@ jobs:
             sleep 2
           done
           curl -fsS http://localhost:4000/health >/dev/null
-          REGISTER=$(curl -sS -w '\n%{http_code}' -c /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' \
+          REGISTER_STATUS=$(curl -sS -o /tmp/paiy-register.json -w '%{http_code}' -c /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' \
             -d '{"email":"ci-smoke@example.com","password":"ci-smoke-password-123","displayName":"CI Smoke"}' \
             http://localhost:4000/api/auth/register)
-          REGISTER_STATUS=$(printf '%s\n' "$REGISTER" | tail -n 1)
-          REGISTER_BODY=$(printf '%s\n' "$REGISTER" | sed '$d')
-          if [ "$REGISTER_STATUS" != 201 ]; then echo "Registration failed ($REGISTER_STATUS): $REGISTER_BODY"; exit 1; fi
-          printf '%s' "$REGISTER_BODY" | jq -e '.user.id' >/dev/null
-          PROJECT_RESPONSE=$(curl -sS -w '\n%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' \
+          if [ "$REGISTER_STATUS" != 201 ]; then echo "Registration failed ($REGISTER_STATUS): $(cat /tmp/paiy-register.json)"; exit 1; fi
+          jq -e '.user.id' /tmp/paiy-register.json >/dev/null
+          PROJECT_STATUS=$(curl -sS -o /tmp/paiy-project.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' \
             -d '{"name":"Sandbox CI smoke"}' http://localhost:4000/api/projects)
-          PROJECT_STATUS=$(printf '%s\n' "$PROJECT_RESPONSE" | tail -n 1)
-          PROJECT_BODY=$(printf '%s\n' "$PROJECT_RESPONSE" | sed '$d')
-          if [ "$PROJECT_STATUS" != 201 ]; then echo "Project creation failed ($PROJECT_STATUS): $PROJECT_BODY"; exit 1; fi
-          PROJECT=$(printf '%s' "$PROJECT_BODY" | jq -r '.project.id')
+          if [ "$PROJECT_STATUS" != 201 ]; then echo "Project creation failed ($PROJECT_STATUS): $(cat /tmp/paiy-project.json)"; exit 1; fi
+          PROJECT=$(jq -r '.project.id' /tmp/paiy-project.json)
           curl -fsS -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
             -d '{"path":"main.js","content":"const msg = require(\u0027./message.js\u0027); console.log(msg);"}' \
             "http://localhost:4000/api/projects/$PROJECT/files" >/dev/null
