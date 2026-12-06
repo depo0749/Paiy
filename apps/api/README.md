@@ -1,7 +1,7 @@
 # API, authentication and persistent task queue
 ## Setup
 Copy root .env.example to .env, set strong JWT/database secrets, then run docker compose up --build.
-For an existing DB, apply migrations 002, 003, 004, 005 and 006 in that order. Migration 005 creates a rolling last-50-revisions history for each project file and seeds existing files as revision 1. Migration 006 adds separately linked GitHub accounts and project-to-repository metadata. Fresh DBs receive the current init schema.
+For an existing database, apply migrations `002` through `009` in numeric order. Migration `005` adds the last-50 file revision history, `006` adds GitHub repository account links, `007` adds approval-gated AI change proposals, `008` adds task progress/heartbeat/log storage, and `009` adds durable per-task AI checkpoints. Fresh databases receive the current init schema.
 
 ## Authentication
 - POST /api/auth/register: { "email", "password", "displayName" } (password min 10 chars)
@@ -26,7 +26,7 @@ The Redis/BullMQ worker retains retries and stalled-job recovery. AI background 
 - GET /api/tasks: account-scoped task history including execution result and logs.
 Code execution is time-limited to 20 seconds, with 256 MiB memory, one CPU, 64 processes, read-only root filesystem, a small temporary filesystem, dropped Linux capabilities, no-new-privileges and no network. Each execution gets a fresh container with no host mounts; project code cannot access the Docker API. The worker talks only to a private rootless Docker-in-Docker engine on a private Compose network. Docker documents rootless mode as running both daemon and containers inside a user namespace; its rootless-in-Docker pattern still requires a privileged outer container, so deploy the sandbox engine on a dedicated host/VM and limit that host's resources for production. Rootless per-container CPU/memory enforcement depends on host cgroup v2/systemd delegation; verify enforcement on the target host before relying on the configured limits. See https://docs.docker.com/engine/security/rootless/ and https://docs.docker.com/engine/security/rootless/tips/.
 
-For existing databases, For an existing DB, apply migrations 002–007 in numeric order. Migration 005 adds file revision history, 006 adds GitHub repository links, and 007 adds approval-gated AI change proposals. Fresh databases create all tables from the init schema. The execution adapter supports multi-file Node/Python workspaces and local imports. It does not download npm/pip packages (sandbox networking is disabled) and is not yet a full multi-language toolchain, interactive terminal, debugger, Git workspace or web preview. This is not production-ready: separate the sandbox engine onto a dedicated host/VM, verify cgroup enforcement, add audit logs, output streaming, stronger sandboxing (e.g. gVisor/Firecracker), secret management and operational monitoring before public launch.
+The execution adapter supports multi-file Node/Python workspaces and local imports. It does not download npm/pip packages (sandbox networking is disabled) and is not yet a full multi-language toolchain, interactive terminal, debugger, Git workspace or web preview. This is not production-ready: separate the sandbox engine onto a dedicated host/VM, verify cgroup enforcement, add audit logs, output streaming, stronger sandboxing (e.g. gVisor/Firecracker), secret management and operational monitoring before public launch.
 
 ## Error Center: approval-gated AI repair proposals
 - POST /api/projects/:id/error-proposals: { "taskId": "<failed build/test task UUID>", "connectionId": "<owned AI connection UUID>" }. Creates a proposal from a failed build/test task. For safety, the AI receives full content only for up to five existing source files no larger than 3.5 KB each; it cannot create/delete files or install packages. A user may receive an empty/invalid proposal when relevant files are outside this bounded context.
@@ -48,7 +48,7 @@ Import handles up to 300 text files, 5 MB total and 200 KB per file; it skips bi
 
 ## AI provider connections
 Set `ENCRYPTION_KEY` in the root `.env` to a unique random value of at least 32 characters. It is used as the root key for AES-256-GCM encryption of provider API keys. Back it up securely; losing it makes stored credentials unreadable.
-Apply `infra/postgres/migrations/003_ai_connections.sql` to an existing database. Fresh databases create this table from the init schema.
+Migration `003_ai_connections.sql` is included in the ordered migration sequence above; fresh databases create this table from the init schema.
 - GET /api/ai/connections: list the signed-in user's connections (never returns API keys).
 - POST /api/ai/connections: { "provider": "openai|anthropic|google|openai-compatible", "label": "My account", "model": "gpt-4o-mini", "apiKey": "..." , "baseUrl": "https://..." }
 - DELETE /api/ai/connections/:id
