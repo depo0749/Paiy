@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 
 type Project = {id:string;name:string;description:string;repositoryUrl?:string;githubAccountId?:string|null;githubOwner?:string|null;githubRepo?:string|null;githubBranch?:string|null;githubCommitSha?:string|null;createdAt:string};
-type AIConnection={id:string;provider:string;label:string;model:string};\ntype AIWorkflowMode='single'|'parallel'|'compare'|'team';
+type AIConnection={id:string;provider:string;label:string;model:string};
+type AIWorkflowMode='single'|'parallel'|'compare'|'team';
 type GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};
 type GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
 type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;[key:string]:unknown}};
@@ -34,7 +35,7 @@ function Dashboard() {
   const [githubAccountId,setGithubAccountId]=useState('');
   const [githubRepos,setGithubRepos]=useState<GithubRepo[]>([]);
   const [githubBusy,setGithubBusy]=useState(false);
-  const [aiConnections,setAiConnections]=useState<AIConnection[]>([]);\n  const [selectedAIConnectionIds,setSelectedAIConnectionIds]=useState<string[]>([]);\n  const [aiWorkflowMode,setAiWorkflowMode]=useState<AIWorkflowMode>('single');
+  const [aiConnections,setAiConnections]=useState<AIConnection>[]>([]);\n  const [selectedAIConnectionIds,setSelectedAIConnectionIds]=useState<string[]>([]);\n  const [aiWorkflowMode,setAiWorkflowMode]=useState<AIWorkflowMode>('single');
   const [aiBusy,setAiBusy]=useState(false);
   const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);
   const [queueBusy,setQueueBusy]=useState(false);
