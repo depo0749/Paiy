@@ -1,7 +1,7 @@
 import { Worker, type Job } from 'bullmq';
 import { connection } from './queue.js';
 import { pool } from './db.js';
-import { executeAI, type AIMessage } from './ai.js';
+import { executeAIWorkflow, type AIMessage, type AIWorkflowMode } from './ai.js';
 import { executeSandbox } from './sandbox.js';
 
 type TaskData = { taskId: string; projectId: string; payload: Record<string, unknown> };
@@ -27,10 +27,14 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
   try {
     let output: unknown;
     if (task.rows[0].kind === 'ai') {
-      const connectionId = typeof payload.connectionId === 'string' ? payload.connectionId : '';
+      const legacyConnection = typeof payload.connectionId === 'string' ? payload.connectionId : '';
+      const connectionIds = Array.isArray(payload.connectionIds)
+        ? payload.connectionIds.filter((value): value is string => typeof value === 'string')
+        : legacyConnection ? [legacyConnection] : [];
+      const mode = (typeof payload.mode === 'string' ? payload.mode : connectionIds.length > 1 ? 'parallel' : 'single') as AIWorkflowMode;
       const rawMessages = Array.isArray(payload.messages) ? payload.messages : [];
-      if (!connectionId || rawMessages.length < 1 || rawMessages.length > 40) {
-        throw new Error('AI_TASK_REQUIRES_CONNECTION_AND_MESSAGES');
+      if (connectionIds.length < 1 || connectionIds.length > 5 || rawMessages.length < 1 || rawMessages.length > 40) {
+        throw new Error('AI_TASK_REQUIRES_ONE_TO_FIVE_CONNECTIONS_AND_MESSAGES');
       }
       const messages = rawMessages.map((item) => {
         if (!item || typeof item !== 'object') throw new Error('INVALID_AI_MESSAGE');
@@ -38,7 +42,7 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
         if (!['system','user','assistant'].includes(String(m.role)) || typeof m.content !== 'string' || !m.content.length || m.content.length > 30000) throw new Error('INVALID_AI_MESSAGE');
         return { role: m.role, content: m.content } as AIMessage;
       });
-      output = await executeAI(connectionId, task.rows[0].owner_id, messages);
+      output = await executeAIWorkflow(connectionIds, task.rows[0].owner_id, messages, mode);
       await pool.query("UPDATE tasks SET status='completed',result=$1,error=NULL,updated_at=NOW() WHERE id=$2", [JSON.stringify(output), taskId]);
       return output;
     }
