@@ -14,8 +14,8 @@ app.get('/api/projects',async(_req,res,next)=>{try{const q=await pool.query('SEL
 app.post('/api/projects',async(req,res,next)=>{const p=projectSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:'VALIDATION_ERROR',details:p.error.flatten()});return;}try{const {name,description,repositoryUrl}=p.data;const q=await pool.query('INSERT INTO projects(id,owner_id,name,description,repository_url) VALUES($1,$2,$3,$4,$5) RETURNING id,name,description,repository_url AS "repositoryUrl",created_at AS "createdAt"',[randomUUID(),res.locals.userId,name,description,repositoryUrl??null]);res.status(201).json({project:q.rows[0]});}catch(e){next(e);}});
 const fileInput=z.object({path:z.string().trim().min(1).max(240),content:z.string().max(200000)});
 function normalizeProjectPath(raw:string):string|null{
- const path=raw.replace(/\\\\/g,'/');
- if(path.startsWith('/')||path.includes('\\0'))return null;
+ const path=raw.split(String.fromCharCode(92)).join('/');
+ if(path.startsWith('/')||path.includes(String.fromCharCode(0)))return null;
  const parts=path.split('/');
  if(parts.some(part=>!part||part==='.'||part==='..'||part.toLowerCase()==='.git'||part.toLowerCase()==='node_modules'||!/^[A-Za-z0-9._ -]{1,80}$/.test(part)))return null;
  return path;
