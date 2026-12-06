@@ -1,7 +1,7 @@
 import express,{type NextFunction,type Request,type Response} from 'express';
 import cors from 'cors';import cookieParser from 'cookie-parser';import jwt from 'jsonwebtoken';
 import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {PoolClient} from 'pg';
-import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {aiRouter} from './ai.js';
+import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';
 const app=express();app.disable('x-powered-by');
 const allowedOrigins=new Set(config.CORS_ORIGIN.split(',').map(v=>v.trim()).filter(Boolean));
 app.use(cors({origin:(origin,callback)=>{if(!origin||allowedOrigins.has(origin))callback(null,true);else callback(new Error('CORS_ORIGIN_DENIED'));},credentials:true}));
@@ -11,7 +11,7 @@ app.get('/health',async(_req,res)=>{try{await Promise.all([checkDatabase(),conne
 app.use('/api/auth',authRouter);
 async function authenticate(req:Request,res:Response,next:NextFunction){try{const t=req.cookies?.paiy_session;if(!t){res.status(401).json({error:'UNAUTHORIZED'});return;}const p=jwt.verify(t,config.JWT_SECRET,{issuer:'paiy-api'}) as jwt.JwtPayload;if(!p.sub){res.status(401).json({error:'UNAUTHORIZED'});return;}res.locals.userId=p.sub;next();}catch{res.status(401).json({error:'UNAUTHORIZED'});}}
 app.use('/api',authenticate);
-app.use('/api/ai',aiRouter);
+app.use('/api/ai',aiRouter);\napp.use('/api/github',githubRouter);
 const projectSchema=z.object({name:z.string().trim().min(1).max(120),description:z.string().trim().max(2000).default(''),repositoryUrl:z.string().url().optional()});
 app.get('/api/projects',async(_req,res,next)=>{try{const q=await pool.query('SELECT id,name,description,repository_url AS "repositoryUrl",created_at AS "createdAt",updated_at AS "updatedAt" FROM projects WHERE owner_id=$1 ORDER BY updated_at DESC LIMIT 200',[res.locals.userId]);res.json({projects:q.rows});}catch(e){next(e);}});
 app.post('/api/projects',async(req,res,next)=>{const p=projectSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:'VALIDATION_ERROR',details:p.error.flatten()});return;}try{const {name,description,repositoryUrl}=p.data;const q=await pool.query('INSERT INTO projects(id,owner_id,name,description,repository_url) VALUES($1,$2,$3,$4,$5) RETURNING id,name,description,repository_url AS "repositoryUrl",created_at AS "createdAt"',[randomUUID(),res.locals.userId,name,description,repositoryUrl??null]);res.status(201).json({project:q.rows[0]});}catch(e){next(e);}});
