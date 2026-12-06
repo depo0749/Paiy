@@ -144,7 +144,7 @@ export async function executeSandbox(
         AttachStdout: true,
         AttachStderr: true,
         Tty: true,
-        Cmd: ['sh', '-lc', 'mkdir -p /tmp/paiy-workspace && cp -R /workspace/. /tmp/paiy-workspace/ && chmod -R a+rwX /tmp/paiy-workspace'],
+        Cmd: ['sh', '-lc', 'set -x; id; ls -la /workspace; mkdir -p /tmp/paiy-workspace; cp -R /workspace/. /tmp/paiy-workspace/; chmod -R a+rwX /tmp/paiy-workspace'],
       }),
     });
     const prepare = await prepareCreated.json() as { Id?: string };
@@ -154,10 +154,10 @@ export async function executeSandbox(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ Detach: false, Tty: true }),
     }, 10_000);
-    await prepareStarted.text();
+    const prepareOutput = (await prepareStarted.text()).slice(0, 2000);
     const prepareInfo = await (await request('/exec/' + prepare.Id + '/json', {}, 10_000)).json() as { ExitCode?: number | null; Running?: boolean };
     if (prepareInfo.Running || prepareInfo.ExitCode !== 0) {
-      throw new Error('SANDBOX_WORKSPACE_PREPARE_FAILED:' + String(prepareInfo.ExitCode));
+      throw new Error('SANDBOX_WORKSPACE_PREPARE_FAILED:' + String(prepareInfo.ExitCode) + ':' + prepareOutput);
     }
 
     const execCreated = await request('/containers/' + Id + '/exec', {
