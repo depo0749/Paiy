@@ -92,6 +92,7 @@ function Dashboard() {
       setCloudTasks(tasks=>tasks.filter(task=>task.projectId!==project.id));
       setErrorProposals(items=>items.filter(proposal=>proposal.projectId!==project.id));
       setIdeProjectId(current=>current===project.id?(remaining[0]?.id||''):current);
+      setChatProjectId(current=>current===project.id?(remaining[0]?.id||''):current);
       setNotice('Proje ve ona bağlı dosya/görev kayıtları silindi.');
     }catch(e){setNotice(e instanceof Error?e.message:'Proje silinemedi.');}
     finally{setProjectBusy(false);}
