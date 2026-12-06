@@ -1,7 +1,7 @@
 # API, authentication and persistent task queue
 ## Setup
 Copy root .env.example to .env, set strong JWT/database secrets, then run docker compose up --build.
-For an existing database, apply migrations `002` through `009` in numeric order. Migration `005` adds the last-50 file revision history, `006` adds GitHub repository account links, `007` adds approval-gated AI change proposals, `008` adds task progress/heartbeat/log storage, and `009` adds durable per-task AI checkpoints. Fresh databases receive the current init schema.
+The API and worker run from the same compiled Node 26 image. Source code is compiled into `dist/` during the image build; runtime containers do not install npm packages or mount the repository. Rebuild after backend code changes with `docker compose up --build api worker`.\n\nFor an existing database, apply migrations `002` through `009` in numeric order. Migration `005` adds the last-50 file revision history, `006` adds GitHub repository account links, `007` adds approval-gated AI change proposals, `008` adds task progress/heartbeat/log storage, and `009` adds durable per-task AI checkpoints. Fresh databases receive the current init schema.
 
 ## Authentication
 - POST /api/auth/register: { "email", "password", "displayName" } (password min 10 chars)
