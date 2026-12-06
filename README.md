@@ -10,14 +10,14 @@ AI destekli modüler geliştirme platformu. Ortak hesap, proje, AI bağlantılar
 - OpenAI, Anthropic, Google Gemini ve OpenAI uyumlu sağlayıcı bağlantıları; API anahtarları AES-256-GCM ile şifrelenir.
 - Redis + BullMQ görev kuyruğu, ayrı worker süreci, retry ve stalled-job kurtarma.
 - Proje başına kalıcı AI sohbet geçmişi; başka cihazda açıldığında son 200 mesaj yüklenir. Arka plan AI görevinin kullanıcı isteği ve tamamlanan yanıtı aynı proje konuşmasına bağlanır.
-- IDE Studio'da çok dosyalı Node.js 22 ve Python 3.12 proje yürütme.
+- IDE Studio'da yerel Monaco editörüyle sözdizimi renklendirme, çoklu dil dosyası modeli, Ctrl+S kaydetme / Ctrl+Enter çalıştırma ve çok dosyalı Node.js 22 / Python 3.12 proje yürütme.
 - Proje dosyası geçmişi: son 50 revizyonu listeleme ve eski revizyonu yeni sürüm olarak geri yükleme.
 - Çoklu AI görev modları: tekli, paralel, karşılaştırmalı ve ekip (planla, uzman katkıları al, sentezle). Çıktılar görev geçmişinde saklanır; ajanlar dosyalara otomatik yazmaz.
 - Error Center'da başarısız görevleri analiz etme, mevcut küçük kaynak dosyalar için onay bekleyen AI değişiklik taslağı oluşturma, önce/sonra karşılaştırma ve onaylı değişiklikleri yeni dosya revizyonları olarak uygulama.
 
 ## IDE sandbox
 
-Her çalıştırma yeni geçici konteynerde yürütülür. Varsayılan kısıtlar: 20 saniye, 256 MiB, 1 CPU, 64 süreç; root olmayan `65534:65534` kullanıcı; tüm Linux capability'leri kaldırılmış, no-new-privileges ve ağ kapalı. Docker API arşiv aktarımı rootfs salt okunur olduğunda engellendiği için konteynerin geçici yazılabilir katmanı kullanılır; proje çalışma alanı ve `/tmp` boyut sınırlı tmpfs'tir, konteyner iş bitince silinir. Proje dosyaları konteynere tar arşiviyle geçici aktarılır; host dizini mount edilmez ve proje koduna Docker yönetim API'si verilmez.
+Her çalıştırma yeni geçici konteynerde yürütülür. Varsayılan kısıtlar: 20 saniye, 256 MiB, 1 CPU, 64 süreç; proje kodu root olmayan `65534:65534` kullanıcıyla, tüm Linux capability'leri kaldırılmış, no-new-privileges ve ağ kapalı olarak çalışır. Kaynaklar konteynerin geçici katmanına aktarılır ve ayrıcalıklı hazırlık adımıyla 16 MiB `/tmp` tmpfs alanına kopyalanır; `/workspace` kaynak kopyası çalıştırmadan önce salt okunur yapılır. Kodun yazabileceği `/tmp` 16 MiB, `/var/tmp` 8 MiB ve `/dev/shm` 8 MiB ile sınırlıdır. Konteyner iş bitince bütünüyle silinir. Host dizini mount edilmez ve proje koduna Docker yönetim API'si verilmez.
 
 Worker yalnızca özel kontrol ağı üzerinden Docker engine'e erişir; engine'in internet çıkışı yalnızca Node/Python runtime imajlarını çekmek için ayrı bir ağda bulunur. Yerel geliştirmede varsayılan engine rootless'tur. CI'nın paylaşımlı runner'ı nested user namespace'i engellediğinden yalnızca CI testinde rootful DinD kullanılır; bu geçici CI seçimi production mimarisi değildir. Çalışan proje konteynerlerinin ağı kapalıdır. Rootless DinD dış konteynerde privileged gerektirdiği için bu yerel geliştirme düzenini doğrudan internete açık üretim sunucusu olarak kullanmayın. Üretimde sandbox engine'i ayrı VM/host üzerinde çalıştırın ve host cgroup v2/systemd yapılandırmasında kaynak limitlerini doğrulayın.
 
@@ -36,7 +36,7 @@ Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `0
 ## Henüz tamamlanmayan şartname kapsamı
 
 - GitHub tarafında branch seçimi, tam Git clone/pull, merge/rebase, silinen dosyaları uzak depoyla senkronize etme, PR oluşturma ve conflict çözümü. Mevcut import metin dosyalarıyla sınırlıdır; push yalnızca proje dosyalarını yeni commit olarak ekler/günceller.
-- Code-OSS/Monaco editörü, LSP, çoklu sekme, gerçek terminal, debugger, Git arayüzü ve web canlı önizleme.
+- Code-OSS kabuk/masaüstü deneyimi, LSP dil sunucuları, ayrı sekme çubuğu (Monaco dosya modelleri mevcut), etkileşimli terminal, debugger, Git arayüzü ve web canlı önizleme.
 - AI görev orkestrasyonu (tekli, paralel, karşılaştırmalı ve ekip modları) çalışır; ancak ajan çıktıları öneri olarak saklanır. Ajanların ayrı branch/worktree üzerinde doğrudan kod üretmesi, çakışma çözümü ve otomatik merge henüz yok.
 - Error Center için ayrı Git branch/worktree üzerinde AI düzeltmesi, Git diff/merge onayı ve otomatik test/audit trail. Mevcut onay akışı ana proje dosyalarına revision geçmişi ile yazıyor; branch tabanlı birleştirme henüz yok.
 - Unity 3D Studio, gerçek Minecraft runtime/test sunucusu ve 2D/3D Game Studio motor yürütücüleri.
