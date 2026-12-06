@@ -9,14 +9,14 @@ test('accepts normal nested project paths', () => {
 });
 
 test('normalizes Windows separators before validating', () => {
-  assert.equal(normalizeProjectPath('src\\\\main.ts'), 'src/main.ts');
+  assert.equal(normalizeProjectPath('src'+String.fromCharCode(92)+'main.ts'), 'src/main.ts');
 });
 
 test('rejects path traversal and absolute paths', () => {
   assert.equal(normalizeProjectPath('../secrets.txt'), null);
   assert.equal(normalizeProjectPath('src/../../secrets.txt'), null);
   assert.equal(normalizeProjectPath('/etc/passwd'), null);
-  assert.equal(normalizeProjectPath('C:\\\\Windows\\\\win.ini'), null);
+  assert.equal(normalizeProjectPath('C:'+String.fromCharCode(92)+'Windows'+String.fromCharCode(92)+'win.ini'), null);
 });
 
 test('rejects workspace control directories and malformed segments', () => {
