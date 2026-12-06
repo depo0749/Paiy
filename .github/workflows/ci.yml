@@ -17,7 +17,20 @@ jobs:
           docker compose config --quiet
       - name: Smoke test authenticated multi-file sandbox execution
         run: |
-          docker compose up -d --wait --wait-timeout 180 postgres redis sandbox-engine
+          docker compose up -d postgres redis sandbox-engine
+          SANDBOX_READY=false
+          for attempt in $(seq 1 60); do
+            if docker compose exec -T sandbox-engine wget -q -O - http://127.0.0.1:2375/_ping 2>/dev/null | grep -q OK; then
+              SANDBOX_READY=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$SANDBOX_READY" != true ]; then
+            docker compose ps
+            docker compose logs --no-color sandbox-engine
+            exit 1
+          fi
           docker compose up -d api worker
           for attempt in $(seq 1 60); do
             if curl -fsS http://localhost:4000/health >/dev/null; then break; fi
