@@ -35,7 +35,9 @@ function Dashboard() {
   const [githubAccountId,setGithubAccountId]=useState('');
   const [githubRepos,setGithubRepos]=useState<GithubRepo[]>([]);
   const [githubBusy,setGithubBusy]=useState(false);
-  const [aiConnections,setAiConnections]=useState<AIConnection>[]>([]);\n  const [selectedAIConnectionIds,setSelectedAIConnectionIds]=useState<string[]>([]);\n  const [aiWorkflowMode,setAiWorkflowMode]=useState<AIWorkflowMode>('single');
+  const [aiConnections,setAiConnections]=useState<AIConnection[]>([]);
+  const [selectedAIConnectionIds,setSelectedAIConnectionIds]=useState<string[]>([]);
+  const [aiWorkflowMode,setAiWorkflowMode]=useState<AIWorkflowMode>('single');
   const [aiBusy,setAiBusy]=useState(false);
   const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);
   const [queueBusy,setQueueBusy]=useState(false);
