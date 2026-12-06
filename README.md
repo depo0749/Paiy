@@ -9,6 +9,7 @@ AI destekli modüler geliştirme platformu. Ortak hesap, proje, AI bağlantılar
 - Hesap kapsamlı proje kayıtları ve proje kaynak dosyaları.
 - OpenAI, Anthropic, Google Gemini ve OpenAI uyumlu sağlayıcı bağlantıları; API anahtarları AES-256-GCM ile şifrelenir.
 - Redis + BullMQ görev kuyruğu, ayrı worker süreci, retry ve stalled-job kurtarma.
+- Proje başına kalıcı AI sohbet geçmişi; başka cihazda açıldığında son 200 mesaj yüklenir. Arka plan AI görevinin kullanıcı isteği ve tamamlanan yanıtı aynı proje konuşmasına bağlanır.
 - IDE Studio'da çok dosyalı Node.js 22 ve Python 3.12 proje yürütme.
 - Proje dosyası geçmişi: son 50 revizyonu listeleme ve eski revizyonu yeni sürüm olarak geri yükleme.
 - Çoklu AI görev modları: tekli, paralel, karşılaştırmalı ve ekip (planla, uzman katkıları al, sentezle). Çıktılar görev geçmişinde saklanır; ajanlar dosyalara otomatik yazmaz.
@@ -30,7 +31,7 @@ Sandbox ağı kapalı olduğundan npm/pip paket indirme şu an yapılmaz. Node/P
 4. Web için proje kökünde `npm install && npm run dev` çalıştırın. Varsayılan adresler web `http://localhost:5173`, API `http://localhost:4000`.
 5. API sağlık kontrolü: `http://localhost:4000/health`.
 
-Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `002_users_and_project_ownership.sql`, `003_ai_connections.sql`, `004_project_files.sql`, `005_project_file_versions.sql`, `006_github_repo_connections.sql`, `007_ai_change_proposals.sql`, `008_task_heartbeats_logs.sql` ve `009_task_checkpoints.sql`. Yeni veritabanlarında başlangıç şeması güncel tabloları oluşturur.
+Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `002_users_and_project_ownership.sql`, `003_ai_connections.sql`, `004_project_files.sql`, `005_project_file_versions.sql`, `006_github_repo_connections.sql`, `007_ai_change_proposals.sql`, `008_task_heartbeats_logs.sql`, `009_task_checkpoints.sql` ve `010_project_ai_conversations.sql`. Yeni veritabanlarında başlangıç şeması güncel tabloları oluşturur.
 
 ## Henüz tamamlanmayan şartname kapsamı
 
