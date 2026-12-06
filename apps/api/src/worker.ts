@@ -12,8 +12,13 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
     [taskId, projectId],
   );
   if (!task.rowCount) throw new Error('TASK_NOT_FOUND');
-  if (task.rows[0].status === 'completed' || task.rows[0].status === 'failed') {
+  if (task.rows[0].status === 'completed' || task.rows[0].status === 'failed' || task.rows[0].status === 'blocked' || task.rows[0].status === 'queue_error') {
     return { alreadyFinalized: true, status: task.rows[0].status };
+  }
+  if (!['ai','build','test'].includes(task.rows[0].kind)) {
+    const reason = 'EXECUTOR_NOT_CONFIGURED:' + task.rows[0].kind;
+    await pool.query("UPDATE tasks SET status='blocked',error=$1,updated_at=NOW() WHERE id=$2", [reason, taskId]);
+    return { status: 'blocked', reason };
   }
   await pool.query(
     "UPDATE tasks SET status='running',attempts=attempts+1,error=NULL,updated_at=NOW() WHERE id=$1",
@@ -54,7 +59,7 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
       return output;
     }
 
-    throw new Error('EXECUTOR_NOT_CONFIGURED:' + task.rows[0].kind);
+    throw new Error('UNREACHABLE_EXECUTOR_BRANCH');
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown worker error';
     const terminal = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
@@ -67,7 +72,18 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
 }, { connection, concurrency: 2, stalledInterval: 30_000, maxStalledCount: 2 });
 
 worker.on('completed', (job) => console.log('Task processed:', job.id));
-worker.on('failed', (job, error) => console.error('Task failed:', job?.id, error.message));
+worker.on('failed', async (job, error) => {
+  console.error('Task failed:', job?.id, error.message);
+  if (!job) return;
+  const stalledOut = error.message.toLowerCase().includes('stalled more than allowable limit');
+  const attemptsExhausted = job.attemptsMade >= (job.opts.attempts ?? 1);
+  if (stalledOut || attemptsExhausted) {
+    await pool.query(
+      "UPDATE tasks SET status='failed',error=COALESCE(error,$2),updated_at=NOW() WHERE id=$1 AND status IN ('queued','running')",
+      [job.data.taskId, ('WORKER_TERMINATED:' + error.message).slice(0, 2000)],
+    ).catch((dbError) => console.error('Could not finalize failed task:', dbError));
+  }
+});
 worker.on('error', (error) => console.error('Worker error:', error));
 async function shutdown() { await worker.close(); await connection.quit(); process.exit(0); }
 process.on('SIGINT', shutdown);
