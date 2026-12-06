@@ -1,7 +1,7 @@
 import express,{type NextFunction,type Request,type Response} from 'express';
 import cors from 'cors';import cookieParser from 'cookie-parser';import jwt from 'jsonwebtoken';
 import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {PoolClient} from 'pg';
-import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';
+import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,type AIMessage} from './ai.js';import {parseAIProposal} from './ai-proposals.js';
 const app=express();app.disable('x-powered-by');
 const allowedOrigins=new Set(config.CORS_ORIGIN.split(',').map(v=>v.trim()).filter(Boolean));
 app.use(cors({origin:(origin,callback)=>{if(!origin||allowedOrigins.has(origin))callback(null,true);else callback(new Error('CORS_ORIGIN_DENIED'));},credentials:true}));
@@ -87,6 +87,88 @@ app.post('/api/projects/:id/files/restore',async(req,res,next)=>{
   const file=await persistVersionedFile(client,req.params.id,res.locals.userId,path,source.rows[0].content);
   await client.query('COMMIT');
   res.json({file,restoredFromRevision:parsed.data.revision});
+ }catch(e){
+  await client.query('ROLLBACK').catch(()=>undefined);
+  if(e instanceof Error&&e.message==='PROJECT_FILE_QUOTA_EXCEEDED'){res.status(413).json({error:e.message});return;}
+  next(e);
+ }finally{client.release();}
+});
+const aiProposalInput=z.object({taskId:z.string().uuid(),connectionId:z.string().uuid()});
+app.post('/api/projects/:id/error-proposals',async(req,res,next)=>{
+ const parsed=aiProposalInput.safeParse(req.body);if(!parsed.success){res.status(400).json({error:'VALIDATION_ERROR',details:parsed.error.flatten()});return;}
+ try{
+  const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
+  if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  const quota=await pool.query("SELECT COUNT(*)::int AS count FROM project_change_proposals WHERE created_by=$1 AND created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);
+  if(quota.rows[0].count>=5){res.status(429).json({error:'AI_PROPOSAL_RATE_LIMIT',message:'Saatte en fazla beş AI kod önerisi oluşturabilirsin.'});return;}
+  const task=await pool.query("SELECT id,kind,status,error,result FROM tasks WHERE id=$1 AND project_id=$2 AND status='failed' AND kind IN ('build','test')",[parsed.data.taskId,req.params.id]);
+  if(!task.rowCount){res.status(404).json({error:'FAILED_CODE_TASK_NOT_FOUND'});return;}
+  const files=await pool.query('SELECT path,content FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 20',[req.params.id]);
+  if(!files.rowCount){res.status(400).json({error:'PROJECT_HAS_NO_SOURCE_FILES'});return;}
+  const contextFiles=files.rows.map((file:{path:string;content:string})=>({path:file.path,content:file.content.slice(0,1400)}));
+  const failureOutput=JSON.stringify({error:task.rows[0].error,result:task.rows[0].result}).slice(0,5000);
+  const messages:AIMessage[]=[
+   {role:'system',content:'Sen güvenli bir yazılım hata düzeltme ajanısın. Verilen hata çıktısını ve kaynak dosyalarını incele. Yalnızca verilen mevcut dosyalardan en fazla beşini düzelt. Tam dosya içeriğiyle, strict JSON döndür: {"summary":"...","changes":[{"path":"existing/path","content":"full new file content"}]}. Markdown fence veya JSON dışı metin ekleme. Yeni dosya oluşturma, dosya silme, package install/secret/network işlemi önerme. Çalıştırma ve test garantisi verme. Dosyalara kendin yazma; bu sadece kullanıcı onayına sunulacak bir taslaktır.'},
+   {role:'user',content:'Proje hata görevi: '+parsed.data.taskId+'\nHata/çıktı:\n'+failureOutput+'\nKaynak dosyalar:\n'+JSON.stringify(contextFiles)},
+  ];
+  const result=await executeAI(parsed.data.connectionId,res.locals.userId,messages);
+  const proposal=parseAIProposal(result.message.content,files.rows);
+  const id=randomUUID();
+  await pool.query('INSERT INTO project_change_proposals(id,project_id,task_id,connection_id,created_by,status,summary,changes) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,req.params.id,parsed.data.taskId,parsed.data.connectionId,res.locals.userId,'pending',proposal.summary,JSON.stringify(proposal.changes)]);
+  res.status(201).json({proposal:{id,projectId:req.params.id,status:'pending',summary:proposal.summary,changes:proposal.changes,createdAt:new Date().toISOString()},model:result.model,provider:result.provider});
+ }catch(e){
+  const message=e instanceof Error?e.message:'AI_PROPOSAL_FAILED';
+  if(message==='AI_CONNECTION_NOT_FOUND'){res.status(404).json({error:message});return;}
+  if(message.startsWith('AI_PROPOSAL_')){res.status(422).json({error:message,message:'AI geçerli ve güvenli bir dosya önerisi oluşturamadı. Tekrar deneyebilir veya hatayı kendin inceleyebilirsin.'});return;}
+  if(message.startsWith('PROVIDER_ERROR')){res.status(502).json({error:'PROVIDER_ERROR',message});return;}
+  if(e instanceof Error&&e.name==='TimeoutError'){res.status(504).json({error:'PROVIDER_TIMEOUT'});return;}
+  next(e);
+ }
+});
+app.get('/api/projects/:id/error-proposals',async(req,res,next)=>{
+ try{
+  const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
+  if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  const q=await pool.query('SELECT id,task_id AS "taskId",status,summary,changes,created_at AS "createdAt",updated_at AS "updatedAt" FROM project_change_proposals WHERE project_id=$1 ORDER BY created_at DESC LIMIT 50',[req.params.id]);
+  res.json({proposals:q.rows});
+ }catch(e){next(e);}
+});
+app.post('/api/projects/:id/error-proposals/:proposalId/reject',async(req,res,next)=>{
+ try{
+  const q=await pool.query("UPDATE project_change_proposals p SET status='rejected',updated_at=NOW() FROM projects pr WHERE p.id=$1 AND p.project_id=$2 AND pr.id=p.project_id AND pr.owner_id=$3 AND p.status='pending' RETURNING p.id",[req.params.proposalId,req.params.id,res.locals.userId]);
+  if(!q.rowCount){res.status(409).json({error:'PROPOSAL_NOT_PENDING_OR_NOT_FOUND'});return;}
+  res.json({rejected:true,proposalId:q.rows[0].id});
+ }catch(e){next(e);}
+});
+app.post('/api/projects/:id/error-proposals/:proposalId/approve',async(req,res,next)=>{
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const project=await client.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2 FOR UPDATE',[req.params.id,res.locals.userId]);
+  if(!project.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  const proposal=await client.query("SELECT id,status,summary,changes FROM project_change_proposals WHERE id=$1 AND project_id=$2 FOR UPDATE",[req.params.proposalId,req.params.id]);
+  if(!proposal.rowCount||proposal.rows[0].status!=='pending'){await client.query('ROLLBACK');res.status(409).json({error:'PROPOSAL_NOT_PENDING_OR_NOT_FOUND'});return;}
+  const changes=proposal.rows[0].changes as Array<{path:string;before:string;after:string}>;
+  if(!Array.isArray(changes)||changes.length<1||changes.length>5){throw new Error('INVALID_STORED_PROPOSAL');}
+  for(const change of changes){
+   const path=normalizeProjectPath(change.path);
+   if(!path||path!==change.path||typeof change.before!=='string'||typeof change.after!=='string'||Buffer.byteLength(change.after,'utf8')>200*1024)throw new Error('INVALID_STORED_PROPOSAL');
+   const current=await client.query('SELECT content FROM project_files WHERE project_id=$1 AND path=$2 FOR UPDATE',[req.params.id,path]);
+   if(!current.rowCount||current.rows[0].content!==change.before){
+    await client.query("UPDATE project_change_proposals SET status='stale',updated_at=NOW() WHERE id=$1",[req.params.proposalId]);
+    await client.query('COMMIT');
+    res.status(409).json({error:'PROPOSAL_STALE',message:'Öneri oluşturulduktan sonra dosyalardan en az biri değişti. Güncel hatayla yeni öneri oluştur.'});
+    return;
+   }
+  }
+  const applied=[];
+  for(const change of changes){
+   const saved=await persistVersionedFile(client,req.params.id,res.locals.userId,change.path,change.after);
+   applied.push({path:saved.path,revision:saved.revision});
+  }
+  await client.query("UPDATE project_change_proposals SET status='approved',updated_at=NOW() WHERE id=$1",[req.params.proposalId]);
+  await client.query('COMMIT');
+  res.json({approved:true,summary:proposal.rows[0].summary,files:applied});
  }catch(e){
   await client.query('ROLLBACK').catch(()=>undefined);
   if(e instanceof Error&&e.message==='PROJECT_FILE_QUOTA_EXCEEDED'){res.status(413).json({error:e.message});return;}
