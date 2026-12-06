@@ -94,7 +94,7 @@ export async function executeSandbox(
       Image: image,
       User: '0:0',
       WorkingDir: '/workspace',
-      Env: ['HOME=/tmp', 'PYTHONDONTWRITEBYTECODE=1'],
+      Env: ['HOME=/tmp', 'TMPDIR=/tmp', 'PYTHONDONTWRITEBYTECODE=1'],
       Cmd: ['sh', '-lc', 'sleep 60'],
       Tty: true,
       AttachStdout: true,
@@ -110,7 +110,9 @@ export async function executeSandbox(
         SecurityOpt: ['no-new-privileges:true'],
         Tmpfs: {
           '/tmp': 'rw,noexec,nosuid,nodev,size=16777216,mode=1777',
+          '/var/tmp': 'rw,noexec,nosuid,nodev,size=8388608,mode=1777',
         },
+        ShmSize: 8 * 1024 * 1024,
         LogConfig: { Type: 'json-file', Config: { 'max-size': '1m', 'max-file': '1' } },
       },
       Labels: { 'com.paiy.managed': 'true', 'com.paiy.name': containerName },
@@ -144,7 +146,7 @@ export async function executeSandbox(
         AttachStdout: true,
         AttachStderr: true,
         Tty: true,
-        Cmd: ['sh', '-lc', 'set -x; id; ls -la /workspace; mkdir -p /tmp/paiy-workspace; cp -R /workspace/. /tmp/paiy-workspace/; chmod -R a+rwX /tmp/paiy-workspace'],
+        Cmd: ['sh', '-lc', 'mkdir -p /tmp/paiy-workspace && cp -R /workspace/. /tmp/paiy-workspace/ && chmod -R a+rwX /tmp/paiy-workspace && chmod -R a-w /workspace'],
       }),
     });
     const prepare = await prepareCreated.json() as { Id?: string };
