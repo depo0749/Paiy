@@ -96,7 +96,7 @@ export async function executeSandbox(
       User: '65534:65534',
       WorkingDir: '/workspace',
       Env: ['PAIY_ENTRYPOINT=/workspace/' + safeEntrypoint, 'PAIY_READY_MARKER=' + readyMarker, 'HOME=/tmp', 'PYTHONDONTWRITEBYTECODE=1'],
-      Cmd: ['sh', '-lc', `while [ ! -f "/workspace/$PAIY_READY_MARKER" ]; do sleep 0.1; done; timeout -s KILL 20s ${executable} "$PAIY_ENTRYPOINT"`],
+      Cmd: ['sh', '-lc', `for attempt in $(seq 1 50); do if [ -f "/workspace/$PAIY_READY_MARKER" ]; then exec timeout -s KILL 20s ${executable} "$PAIY_ENTRYPOINT"; fi; sleep 0.1; done; echo PAIY_WORKSPACE_UPLOAD_TIMEOUT; exit 125`],
       Tty: true,
       AttachStdout: true,
       AttachStderr: true,
@@ -133,13 +133,14 @@ export async function executeSandbox(
     // Confirm the main program and final archive marker are visible in the
     // mounted workspace before allowing the waiting process to continue.
     for (const path of [safeEntrypoint, readyMarker]) {
-      await request('/containers/' + Id + '/archive?path=' + encodeURIComponent('/workspace/' + path), {
-        method: 'HEAD',
+      const check = await request('/containers/' + Id + '/archive?path=' + encodeURIComponent('/workspace/' + path), {
+        method: 'GET',
       }, 10_000);
+      await check.arrayBuffer();
     }
     let waitResponse: Response;
     try {
-      waitResponse = await request('/containers/' + Id + '/wait?condition=not-running', { method: 'POST' }, 30_000);
+      waitResponse = await request('/containers/' + Id + '/wait?condition=not-running', { method: 'POST' }, 40_000);
     } catch (error) {
       await fetch(engine + apiPrefix + '/containers/' + Id + '/kill?signal=KILL', { method: 'POST' }).catch(() => undefined);
       throw error;
