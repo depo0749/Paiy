@@ -83,8 +83,7 @@ export async function executeSandbox(
   const image = images[runtime];
   await ensureImage(image);
   const executable = runtime === 'node' ? 'node' : 'python';
-  const readyMarker = '.paiy-ready-' + randomUUID();
-  const archive = createTar([...files, { path: readyMarker, content: '' }]);
+  const archive = createTar(files);
   const containerName = 'paiy-run-' + randomUUID();
   const startedAt = Date.now();
 
@@ -95,8 +94,8 @@ export async function executeSandbox(
       Image: image,
       User: '65534:65534',
       WorkingDir: '/workspace',
-      Env: ['PAIY_ENTRYPOINT=/workspace/' + safeEntrypoint, 'PAIY_READY_MARKER=' + readyMarker, 'HOME=/tmp', 'PYTHONDONTWRITEBYTECODE=1'],
-      Cmd: ['sh', '-lc', `for attempt in $(seq 1 50); do if [ -f "/workspace/$PAIY_READY_MARKER" ]; then exec timeout -s KILL 20s ${executable} "$PAIY_ENTRYPOINT"; fi; sleep 0.1; done; echo PAIY_WORKSPACE_UPLOAD_TIMEOUT; exit 125`],
+      Env: ['HOME=/tmp', 'PYTHONDONTWRITEBYTECODE=1'],
+      Cmd: ['sh', '-lc', 'sleep 60'],
       Tty: true,
       AttachStdout: true,
       AttachStderr: true,
@@ -122,36 +121,54 @@ export async function executeSandbox(
   if (!Id) throw new Error('SANDBOX_CONTAINER_CREATE_FAILED');
 
   try {
-    // Start first so Docker mounts the writable, size-limited tmpfs. The
-    // final random marker in the uploaded archive releases the entrypoint.
+    // Start first so Docker mounts the writable, size-limited tmpfs.
+    // Upload into that live workspace, then launch code with a separate
+    // unprivileged Docker Exec process. This avoids a race between archive
+    // extraction and the container entrypoint.
     await request('/containers/' + Id + '/start', { method: 'POST' }, 10_000);
     await request('/containers/' + Id + '/archive?path=%2Fworkspace', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/x-tar', 'Content-Length': String(archive.byteLength) },
       body: new Uint8Array(archive),
     }, 30_000);
-    // Confirm the main program and final archive marker are visible in the
-    // mounted workspace before allowing the waiting process to continue.
-    for (const path of [safeEntrypoint, readyMarker]) {
-      const check = await request('/containers/' + Id + '/archive?path=' + encodeURIComponent('/workspace/' + path), {
-        method: 'GET',
-      }, 10_000);
-      await check.arrayBuffer();
-    }
-    let waitResponse: Response;
+    const check = await request('/containers/' + Id + '/archive?path=' + encodeURIComponent('/workspace/' + safeEntrypoint), {
+      method: 'GET',
+    }, 10_000);
+    await check.arrayBuffer();
+
+    const execCreated = await request('/containers/' + Id + '/exec', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        AttachStdout: true,
+        AttachStderr: true,
+        Tty: true,
+        Cmd: ['timeout', '-s', 'KILL', '20s', executable, '/workspace/' + safeEntrypoint],
+      }),
+    });
+    const exec = await execCreated.json() as { Id?: string };
+    if (!exec.Id) throw new Error('SANDBOX_EXEC_CREATE_FAILED');
+
+    const execStarted = await request('/exec/' + exec.Id + '/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ Detach: false, Tty: true }),
+    }, 25_000);
+    let output: string;
     try {
-      waitResponse = await request('/containers/' + Id + '/wait?condition=not-running', { method: 'POST' }, 40_000);
+      output = (await execStarted.text()).slice(0, outputLimit);
     } catch (error) {
-      await fetch(engine + apiPrefix + '/containers/' + Id + '/kill?signal=KILL', { method: 'POST' }).catch(() => undefined);
-      throw error;
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error('SANDBOX_EXEC_OUTPUT_FAILED: ' + detail);
     }
-    const wait = await waitResponse.json() as { StatusCode?: number };
-    const logsResponse = await request('/containers/' + Id + '/logs?stdout=1&stderr=1', {}, 10_000);
-    const output = (await logsResponse.text()).slice(0, outputLimit);
+
+    const execInfoResponse = await request('/exec/' + exec.Id + '/json', {}, 10_000);
+    const execInfo = await execInfoResponse.json() as { ExitCode?: number | null; Running?: boolean };
+    if (execInfo.Running) throw new Error('SANDBOX_EXEC_STILL_RUNNING');
     return {
       runtime,
       entrypoint: safeEntrypoint,
-      exitCode: Number.isInteger(wait.StatusCode) ? Number(wait.StatusCode) : 1,
+      exitCode: Number.isInteger(execInfo.ExitCode) ? Number(execInfo.ExitCode) : 1,
       stdout: output,
       stderr: '',
       durationMs: Date.now() - startedAt,
