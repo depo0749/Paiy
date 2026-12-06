@@ -62,3 +62,4 @@ CREATE TABLE IF NOT EXISTS task_logs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS task_logs_recent_idx ON task_logs(task_id,created_at DESC);
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS checkpoint JSONB NOT NULL DEFAULT '{}'::jsonb;
