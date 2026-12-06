@@ -70,14 +70,13 @@ services:
     restart: unless-stopped
 
   sandbox-engine:
-    image: docker:29.10.1-dind-rootless
+    image: ${SANDBOX_ENGINE_IMAGE:-docker:29.10.1-dind-rootless}
     privileged: true
     mem_limit: 2g
     cpus: 3.0
     pids_limit: 1024
     environment:
       DOCKER_TLS_CERTDIR: ""
-    command: ["-H", "tcp://0.0.0.0:2375"]
     volumes:
       - sandbox_data:/home/rootless/.local/share/docker
     networks:
