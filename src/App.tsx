@@ -39,11 +39,12 @@ function Dashboard() {
   const [ideFiles,setIdeFiles]=useState<string[]>([]);
   const [ideBusy,setIdeBusy]=useState(false);
   const [ideTaskId,setIdeTaskId]=useState('');
-  const [ideOutput,setIdeOutput]=useState('Henüz çalıştırma yapılmadı.');
+  const [ideOutput,setIdeOutput]=useState('Henüz çalıştırma yapılmadı.');\n  const [ideVersions,setIdeVersions]=useState<{revision:number;createdAt:string;createdBy?:string|null}[]>([]);\n  const [ideVersionsOpen,setIdeVersionsOpen]=useState(false);\n  const [ideHistoryBusy,setIdeHistoryBusy]=useState(false);
   useEffect(()=>{let alive=true;fetch(API+'/api/projects',{credentials:'include'}).then(async r=>{if(!r.ok)throw new Error('Projeler yüklenemedi.');return r.json();}).then(d=>{if(alive)setProjects(d.projects||[]);}).catch(e=>{if(alive)setProjectError(e.message);});return()=>{alive=false;};},[]);
   useEffect(()=>{let alive=true;const load=()=>fetch(API+'/api/tasks',{credentials:'include'}).then(r=>r.ok?r.json():{tasks:[]}).then(d=>{if(alive)setCloudTasks(d.tasks||[]);}).catch(()=>{});load();const timer=window.setInterval(load,5000);return()=>{alive=false;window.clearInterval(timer);};},[]);
   useEffect(()=>{if(!ideProjectId&&projects.length)setIdeProjectId(projects[0].id);},[projects,ideProjectId]);
   useEffect(()=>{if(!ideProjectId)return;let alive=true;fetch(API+'/api/projects/'+ideProjectId+'/files',{credentials:'include'}).then(r=>r.ok?r.json():{files:[]}).then(d=>{if(!alive)return;const files=d.files||[];setIdeFiles(files.map((x:{path:string})=>x.path));const current=files.find((x:{path:string})=>x.path===idePath);if(current)setIdeCode(current.content);else setIdeCode(ideRuntime==='node'?'console.log("Merhaba Paiy!");\n':'print("Merhaba Paiy!")\n');}).catch(()=>{});return()=>{alive=false;};},[ideProjectId,idePath,ideRuntime]);
+  useEffect(()=>{if(!ideProjectId||!idePath)return;let alive=true;fetch(API+'/api/projects/'+ideProjectId+'/file-versions?path='+encodeURIComponent(idePath),{credentials:'include'}).then(r=>r.ok?r.json():{versions:[]}).then(d=>{if(alive)setIdeVersions(d.versions||[]);}).catch(()=>{});return()=>{alive=false;};},[ideProjectId,idePath,ideCode]);
   useEffect(()=>{if(!ideTaskId)return;const task=cloudTasks.find(t=>t.id===ideTaskId);if(!task||!task.result)return;const result=task.result;setIdeOutput('Durum: '+task.status+' | Çıkış kodu: '+String(result.exitCode??'-')+' | Süre: '+String(result.durationMs??'-')+' ms\n'+(result.stdout||'')+(result.stderr?'\n'+result.stderr:''));},[cloudTasks,ideTaskId]);
   useEffect(()=>{let alive=true;fetch(API+'/api/ai/connections',{credentials:'include'}).then(r=>r.ok?r.json():{connections:[]}).then(d=>{if(alive)setAiConnections(d.connections||[]);}).catch(()=>{});return()=>{alive=false;};},[]);
   const addAIConnection=async()=>{const provider=window.prompt('Sağlayıcı: openai, anthropic, google veya openai-compatible','openai');if(!provider||!['openai','anthropic','google','openai-compatible'].includes(provider))return;const label=window.prompt('Bağlantı adı',provider);if(!label)return;const model=window.prompt('Model adı',provider==='openai'?'gpt-4o-mini':provider==='anthropic'?'claude-3-5-sonnet-latest':provider==='google'?'gemini-2.0-flash':'model-name');if(!model)return;const apiKey=window.prompt('API anahtarı (sunucuda şifrelenerek saklanır)');if(!apiKey)return;setAiBusy(true);try{const r=await fetch(API+'/api/ai/connections',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,label,model,apiKey})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Bağlantı eklenemedi.');setAiConnections(c=>[d.connection,...c]);setNotice('AI bağlantısı güvenli şekilde kaydedildi.');}catch(e){setNotice(e instanceof Error?e.message:'AI bağlantısı eklenemedi.');}finally{setAiBusy(false);}};
@@ -62,6 +63,25 @@ function Dashboard() {
     const r=await fetch(API+'/api/projects/'+ideProjectId+'/files',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:idePath,content:ideCode})});
     const d=await r.json();if(!r.ok)throw new Error(d.error||'Dosya kaydedilemedi.');
     setIdeFiles(files=>files.includes(idePath)?files:[...files,idePath].sort());setNotice('Dosya proje alanına kaydedildi.');return true;
+  };
+  const refreshIdeVersions=async()=>{
+    if(!ideProjectId||!idePath)return;
+    setIdeHistoryBusy(true);
+    try{const r=await fetch(API+'/api/projects/'+ideProjectId+'/file-versions?path='+encodeURIComponent(idePath),{credentials:'include'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Dosya geçmişi alınamadı.');setIdeVersions(d.versions||[]);}
+    catch(e){setNotice(e instanceof Error?e.message:'Dosya geçmişi alınamadı.');}
+    finally{setIdeHistoryBusy(false);}
+  };
+  const restoreIdeVersion=async(revision:number)=>{
+    if(!ideProjectId||!window.confirm('Dosya '+revision+'. revizyona geri yüklensin mi? Mevcut içerik yeni bir revizyon olarak korunacak.'))return;
+    setIdeHistoryBusy(true);
+    try{
+      const r=await fetch(API+'/api/projects/'+ideProjectId+'/files/restore',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:idePath,revision})});
+      const d=await r.json();if(!r.ok)throw new Error(d.error||'Dosya geri yüklenemedi.');
+      setIdeCode(d.file.content);setIdeOutput('Dosya '+revision+'. revizyondan geri yüklendi. Yeni revizyon: '+d.file.revision);
+      setNotice('Dosya geçmişten geri yüklendi; önceki sürümler korundu.');
+      await refreshIdeVersions();
+    }catch(e){setNotice(e instanceof Error?e.message:'Geri yükleme başarısız.');}
+    finally{setIdeHistoryBusy(false);}
   };
   const runIdeCode=async()=>{
     if(ideBusy)return;
@@ -129,11 +149,12 @@ function Dashboard() {
             <select aria-label="Çalışma ortamı" value={ideRuntime} onChange={e=>{const v=e.target.value as 'node'|'python';setIdeRuntime(v);setIdePath(v==='node'?'main.js':'main.py');setIdeCode(v==='node'?'console.log("Merhaba Paiy!");\n':'print("Merhaba Paiy!")\n');}}><option value="node">Node.js 22</option><option value="python">Python 3.12</option></select>
             <button className="secondary-button" onClick={()=>{const path=window.prompt('Yeni dosya yolu','src/main.js');if(path)setIdePath(path);}}>Yeni dosya</button>
             <button className="secondary-button" onClick={()=>saveIdeFile().catch(e=>setNotice(e.message))}>Kaydet</button>
+            <button className="secondary-button" onClick={()=>{setIdeVersionsOpen(v=>!v);refreshIdeVersions();}}><History size={14}/> Geçmiş ({ideVersions.length})</button>
             <button className="primary-button" disabled={ideBusy||!ideProjectId} onClick={runIdeCode}><Terminal size={15}/>{ideBusy?'Kuyruğa gönderiliyor':'Çalıştır ▶'}</button>
           </div>
           <div className="ide-body">
             <div className="ide-explorer"><b>PROJE DOSYALARI</b>{ideFiles.length?ideFiles.map(path=><button key={path} className={path===idePath?'active-file':''} onClick={()=>{setIdePath(path);fetch(API+'/api/projects/'+ideProjectId+'/files',{credentials:'include'}).then(r=>r.json()).then(d=>{const file=(d.files||[]).find((x:{path:string})=>x.path===path);if(file)setIdeCode(file.content);});}}>{path}</button>):<small>Henüz kayıtlı dosya yok</small>}</div>
-            <div className="ide-editor-column"><div className="ide-filebar"><span>{idePath}</span><span>{ideRuntime==='node'?'JavaScript':'Python'}</span></div><textarea className="ide-code" spellCheck={false} value={ideCode} onChange={e=>setIdeCode(e.target.value)} aria-label="Kaynak kod editörü"/><div className="ide-terminal"><div><b><Terminal size={13}/> ÇALIŞTIRMA ÇIKTISI</b><small>{ideTaskId?'Görev '+ideTaskId.slice(0,8):'Beklemede'}</small></div><pre>{ideOutput}</pre></div></div>
+            <div className="ide-editor-column"><div className="ide-filebar"><span>{idePath}</span><span>{ideRuntime==='node'?'JavaScript':'Python'}</span></div><textarea className="ide-code" spellCheck={false} value={ideCode} onChange={e=>setIdeCode(e.target.value)} aria-label="Kaynak kod editörü"/><div className="ide-terminal"><div><b><Terminal size={13}/> ÇALIŞTIRMA ÇIKTISI</b><small>{ideTaskId?'Görev '+ideTaskId.slice(0,8):'Beklemede'}</small></div><pre>{ideOutput}</pre></div>{ideVersionsOpen&&<div className="ide-version-list"><div><b><History size={13}/> DOSYA GEÇMİŞİ</b><small>{ideHistoryBusy?'Yükleniyor…':ideVersions.length+' kayıt'}</small></div>{ideVersions.length?ideVersions.map(version=><div className="ide-version-row" key={version.revision}><span><b>Rev. {version.revision}</b><small>{new Date(version.createdAt).toLocaleString('tr-TR')} {version.createdBy?'· '+version.createdBy:''}</small></span><button className="secondary-button" disabled={ideHistoryBusy} onClick={()=>restoreIdeVersion(version.revision)}><RotateCcw size={12}/> Geri yükle</button></div>):<small className="ide-no-versions">Bu dosya için sürüm kaydı yok.</small>}</div>}</div>
           </div>
           <div className="ide-safety">Her çalıştırma yeni konteynerde yapılır · Ağ erişimi kapalı · 20 sn zaman sınırı · 256 MB bellek · Proje ana makineye mount edilmez</div>
         </section>}
