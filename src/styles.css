@@ -60,3 +60,35 @@
 .ide-version-row>span>small{font-size:8px;color:#818ba1;overflow-wrap:anywhere}
 .ide-version-row .secondary-button{margin:0;padding:5px 8px;flex-shrink:0;font-size:8px}
 .ide-no-versions{display:block;padding:6px 2px;color:#7e879a;font-size:9px}
+
+.github-hub{border:1px solid #333e55;border-radius:12px;background:#111724;margin:0 0 24px;padding:16px}
+.github-hub-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:15px}
+.github-hub-heading>div>b{display:flex;align-items:center;gap:7px;color:#e4e9f7;font:600 14px 'Space Grotesk'}
+.github-hub-heading>div>b svg{color:#b5a8ff}
+.github-hub-heading p{margin:5px 0 0;color:#8894aa;font-size:10px}
+.github-hub-heading .primary-button{font-size:10px;padding:8px 12px}
+.github-account-list{display:grid;gap:8px}
+.github-account{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #30384d;border-radius:9px;background:#151d2c}
+.github-avatar{width:30px;height:30px;display:grid;place-items:center;border-radius:50%;background:#292b47;color:#d7cbff;font-weight:700;font-size:12px}
+.github-account>div{min-width:0;display:flex;flex-direction:column;gap:3px;flex:1}
+.github-account>div>b{font-size:11px;color:#e0e5f0}
+.github-account>div>small{font-size:8px;color:#8894a9;overflow-wrap:anywhere}
+.github-account .secondary-button{margin:0;padding:6px 9px;font-size:8px}
+.github-empty{min-height:95px;border:1px dashed #3b455b;border-radius:9px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:7px;color:#9d91d7}
+.github-empty>b{font-size:11px;color:#dce2f0}
+.github-empty>small{font-size:9px;color:#8994a9;text-align:center}
+.github-repositories{margin-top:16px;border-top:1px solid #2b3449;padding-top:13px}
+.github-repositories-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:9px}
+.github-repositories-heading>div{display:flex;flex-direction:column;gap:4px}
+.github-repositories-heading>div>b{font-size:11px;color:#e2e7f1}
+.github-repositories-heading>div>small{font-size:9px;color:#8792a8}
+.github-repositories-heading select{max-width:180px;background:#0b111c;border:1px solid #364158;border-radius:7px;color:#d7deec;padding:7px 8px;font-size:9px}
+.github-repo{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:10px 2px;border-top:1px solid #262f43}
+.github-repo>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.github-repo>div>b{font-size:10px;color:#dfe5f1;overflow-wrap:anywhere}
+.github-repo>div>small{font-size:8px;color:#8591a7}
+.github-repo>a{font-size:9px;color:#b5a8ff;text-decoration:none}
+.github-repo .secondary-button{margin:0;padding:6px 9px;font-size:8px}
+.github-import-note{margin-top:12px;color:#8691a6;font-size:9px;line-height:1.55}
+.project-push-button{margin:0;padding:6px 8px;font-size:8px;white-space:nowrap}
+@media(max-width:720px){.github-hub-heading{align-items:flex-start;flex-direction:column}.github-repo{grid-template-columns:1fr auto}.github-repo>a{grid-row:2}.github-repositories-heading{align-items:flex-start;flex-direction:column}}
