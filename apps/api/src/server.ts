@@ -16,8 +16,10 @@ app.use('/api/github',githubRouter);
 const projectSchema=z.object({name:z.string().trim().min(1).max(120),description:z.string().trim().max(2000).default(''),repositoryUrl:z.string().url().optional()});
 app.get('/api/projects',async(_req,res,next)=>{try{const q=await pool.query('SELECT id,name,description,repository_url AS "repositoryUrl",github_account_id AS "githubAccountId",github_owner AS "githubOwner",github_repo AS "githubRepo",github_branch AS "githubBranch",github_commit_sha AS "githubCommitSha",created_at AS "createdAt",updated_at AS "updatedAt" FROM projects WHERE owner_id=$1 ORDER BY updated_at DESC',[res.locals.userId]);res.json({projects:q.rows});}catch(e){next(e);}});
 app.delete('/api/projects/:id',async(req,res,next)=>{
+ const id=z.string().uuid().safeParse(req.params.id);
+ if(!id.success){res.status(400).json({error:'INVALID_PROJECT_ID'});return;}
  try{
-  const q=await pool.query('DELETE FROM projects WHERE id=$1 AND owner_id=$2 RETURNING id',[req.params.id,res.locals.userId]);
+  const q=await pool.query('DELETE FROM projects WHERE id=$1 AND owner_id=$2 RETURNING id',[id.data,res.locals.userId]);
   if(!q.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
   res.status(204).end();
  }catch(e){next(e);}
@@ -208,7 +210,7 @@ app.post('/api/tasks/:id/retry',async(req,res,next)=>{
   if(retryCount>10){res.setHeader('Retry-After','3600');res.status(429).json({error:'TASK_RETRY_RATE_LIMIT',message:'Saatte en fazla 10 manuel görev yeniden denemesi yapılabilir.'});return;}
  }catch(error){next(error);return;}
  const client=await pool.connect();
- let queued:{id:string;projectId:string;kind:string;payload:Record<string,unknown>}|null=null;
+ let queued:{id:string;projectId:string;kind:string;payload:Record<string,unknown>;attempts:number}|null=null;
  try{
   await client.query('BEGIN');
   const found=await client.query(
@@ -225,14 +227,14 @@ app.post('/api/tasks/:id/retry',async(req,res,next)=>{
   );
   await client.query('INSERT INTO task_logs(id,task_id,level,message) VALUES($1,$2,$3,$4)',[randomUUID(),task.id,'info','Kullanıcı görevi yeniden kuyruğa aldı; kayıtlı AI checkpoint adımları korunuyor.']);
   await client.query('COMMIT');
-  queued={id:task.id,projectId:task.projectId,kind:task.kind,payload:task.payload};
+  queued={id:task.id,projectId:task.projectId,kind:task.kind,payload:task.payload,attempts:Number(task.attempts)||0};
  }catch(e){
   await client.query('ROLLBACK').catch(()=>undefined);
   next(e);return;
  }finally{client.release();}
  if(!queued)return;
  try{
-  await taskQueue.add(queued.kind,{taskId:queued.id,projectId:queued.projectId,payload:queued.payload},{jobId:randomUUID(),attempts:queued.kind==='ai'?1:3,backoff:{type:'exponential',delay:2000}});
+  await taskQueue.add(queued.kind,{taskId:queued.id,projectId:queued.projectId,payload:queued.payload},{jobId:randomUUID(),attempts:Math.min(3,Math.max(1,6-queued.attempts)),backoff:{type:'exponential',delay:2000}});
   res.status(202).json({task:{id:queued.id,projectId:queued.projectId,kind:queued.kind,status:'queued'}});
  }catch(e){
   await pool.query("UPDATE tasks SET status='queue_error',error='Queue retry submission failed',updated_at=NOW() WHERE id=$1",[queued.id]);
