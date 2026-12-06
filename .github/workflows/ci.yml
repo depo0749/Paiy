@@ -11,6 +11,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
-      - run: npm install
-      - run: npm run build
+      - name: Build web app
+        run: |
+          npm install
+          npm run build
+      - name: Build API and worker
+        working-directory: apps/api
+        run: |
+          npm install
+          npm run build
