@@ -1,7 +1,7 @@
 # API, authentication and persistent task queue
 ## Setup
 Copy root .env.example to .env, set strong JWT/database secrets, then run docker compose up --build.
-For an existing DB, apply migrations 002, 003, 004 and 005 in that order. Migration 005 creates a rolling last-50-revisions history for each project file and seeds existing files as revision 1. Fresh DBs receive the current init schema.
+For an existing DB, apply migrations 002, 003, 004, 005 and 006 in that order. Migration 005 creates a rolling last-50-revisions history for each project file and seeds existing files as revision 1. Migration 006 adds separately linked GitHub accounts and project-to-repository metadata. Fresh DBs receive the current init schema.
 
 ## Authentication
 - POST /api/auth/register: { "email", "password", "displayName" } (password min 10 chars)
@@ -36,3 +36,13 @@ Apply `infra/postgres/migrations/003_ai_connections.sql` to an existing database
 - DELETE /api/ai/connections/:id
 - POST /api/ai/chat: { "connectionId": "<uuid>", "messages": [{"role":"user","content":"..."}], "projectId": "<optional uuid>" }
 Provider keys are encrypted before database storage and are never returned by list endpoints. Chat calls the selected provider directly and enforces a 90-second request timeout. The compatible endpoint uses the OpenAI Chat Completions format. Use only provider endpoints you trust.
+
+## GitHub repository authorization (separate from login)
+GitHub login only requests `read:user user:email`; linking a repository account is a separate user-initiated OAuth flow and asks GitHub for the broad `repo` scope (read/write access to repositories the user authorizes). Configure the same OAuth App callback as `GITHUB_CALLBACK_URL`, pointing to `/api/auth/github/callback`.
+- GET /api/github/connect: start the authenticated repository-account connection flow.
+- GET /api/github/accounts: list linked account metadata (never returns access tokens).
+- DELETE /api/github/accounts/:id: remove the local encrypted token and attempt remote OAuth grant revocation. The response includes `remoteRevoked`; if false, remove the app from GitHub Settings → Applications.
+- GET /api/github/repositories?accountId=<uuid>&page=1: list repositories visible to a linked account (100 per page, up to page 10).
+- POST /api/github/repositories/import: { "accountId": "<uuid>", "repository": "owner/repo", "projectName": "Optional project name" }. Imports up to 300 text files / 5 MB total / 200 KB per file, skips binaries and unsupported paths, and records the source branch and commit SHA.
+- POST /api/github/projects/:id/push: { "message": "Update from DEV PLATFORM" }. Creates Git blobs/tree/commit and fast-forward updates the linked branch. Existing remote files not present locally are not deleted; deletion synchronization and conflict resolution are not implemented yet.
+All API routes are session-scoped. The connection state is single-use, stored in Redis, bound to an HttpOnly callback cookie and the active platform user. The repository token is encrypted using the platform's AES-256-GCM secret key; back up `ENCRYPTION_KEY` or stored GitHub/AI tokens cannot be decrypted.
