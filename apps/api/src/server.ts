@@ -103,10 +103,10 @@ app.post('/api/projects/:id/error-proposals',async(req,res,next)=>{
   if(quota.rows[0].count>=5){res.status(429).json({error:'AI_PROPOSAL_RATE_LIMIT',message:'Saatte en fazla beş AI kod önerisi oluşturabilirsin.'});return;}
   const task=await pool.query("SELECT id,kind,status,error,result FROM tasks WHERE id=$1 AND project_id=$2 AND status='failed' AND kind IN ('build','test')",[parsed.data.taskId,req.params.id]);
   if(!task.rowCount){res.status(404).json({error:'FAILED_CODE_TASK_NOT_FOUND'});return;}
-  const files=await pool.query('SELECT path,content FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 20',[req.params.id]);
+  const files=await pool.query('SELECT path,content FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 12',[req.params.id]);
   if(!files.rowCount){res.status(400).json({error:'PROJECT_HAS_NO_SOURCE_FILES'});return;}
-  const contextFiles=files.rows.map((file:{path:string;content:string})=>({path:file.path,content:file.content.slice(0,1400)}));
-  const failureOutput=JSON.stringify({error:task.rows[0].error,result:task.rows[0].result}).slice(0,5000);
+  const contextFiles=files.rows.map((file:{path:string;content:string})=>({path:file.path,content:file.content.slice(0,1000)}));
+  const failureOutput=JSON.stringify({error:task.rows[0].error,result:task.rows[0].result}).slice(0,3500);
   const messages:AIMessage[]=[
    {role:'system',content:'Sen güvenli bir yazılım hata düzeltme ajanısın. Verilen hata çıktısını ve kaynak dosyalarını incele. Yalnızca verilen mevcut dosyalardan en fazla beşini düzelt. Tam dosya içeriğiyle, strict JSON döndür: {"summary":"...","changes":[{"path":"existing/path","content":"full new file content"}]}. Markdown fence veya JSON dışı metin ekleme. Yeni dosya oluşturma, dosya silme, package install/secret/network işlemi önerme. Çalıştırma ve test garantisi verme. Dosyalara kendin yazma; bu sadece kullanıcı onayına sunulacak bir taslaktır.'},
    {role:'user',content:'Proje hata görevi: '+parsed.data.taskId+'\nHata/çıktı:\n'+failureOutput+'\nKaynak dosyalar:\n'+JSON.stringify(contextFiles)},
