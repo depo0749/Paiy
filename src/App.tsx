@@ -186,7 +186,7 @@ function Dashboard() {
     setProposalBusy(true);
     try{
       const r=await fetch(API+'/api/projects/'+proposal.projectId+'/error-proposals/'+proposal.id+'/'+decision,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:'{}'});
-      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Öneri kararı uygulanamadı.');
+      const d=await r.json();if(!r.ok){if(d.error==='PROPOSAL_STALE')setErrorProposals(items=>items.map(item=>item.id===proposal.id?{...item,status:'stale'}:item));throw new Error(d.message||d.error||'Öneri kararı uygulanamadı.');}
       setErrorProposals(items=>items.map(item=>item.id===proposal.id?{...item,status:decision==='approve'?'approved':'rejected'}:item));
       if(decision==='approve'){
         const files=await fetch(API+'/api/projects/'+proposal.projectId+'/files',{credentials:'include'}).then(response=>response.ok?response.json():{files:[]});
@@ -199,6 +199,22 @@ function Dashboard() {
       }else setNotice('AI değişiklik önerisi reddedildi; proje dosyalarına dokunulmadı.');
     }catch(e){setNotice(e instanceof Error?e.message:'Öneri kararı uygulanamadı.');}
     finally{setProposalBusy(false);}
+  };
+  const retestErrorProposal=async(proposal:AIProposal)=>{
+    if(!proposal.taskId||queueBusy)return;
+    setQueueBusy(true);
+    try{
+      const source=await fetch(API+'/api/tasks/'+proposal.taskId,{credentials:'include'}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error||'Kaynak görev bilgisi alınamadı.');return d.task;});
+      const runtime=source.payload?.runtime;
+      const entrypoint=source.payload?.entrypoint;
+      if((runtime!=='node'&&runtime!=='python')||typeof entrypoint!=='string')throw new Error('Kaynak görev runtime/entrypoint bilgisi eksik.');
+      const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:proposal.projectId,kind:'test',payload:{runtime,entrypoint}})});
+      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Yeniden test başlatılamadı.');
+      const project=projects.find(p=>p.id===proposal.projectId);
+      setCloudTasks(tasks=>[{id:d.task.id,projectId:proposal.projectId,projectName:project?.name||'Proje',kind:'test',status:'queued',createdAt:new Date().toISOString()},...tasks]);
+      setNotice('AI değişikliklerinden sonra yeniden test görevi kuyruğa alındı.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Yeniden test başlatılamadı.');}
+    finally{setQueueBusy(false);}
   };
   const send = async () => {
     if (!prompt.trim()||aiBusy) return;
@@ -264,7 +280,7 @@ function Dashboard() {
             {task.result?.stdout&&<pre>{task.result.stdout.slice(0,1800)}</pre>}
             <button className="secondary-button" disabled={aiBusy||!aiConnections.length} onClick={()=>analyzeTaskError(task)}><Sparkles size={14}/>{aiBusy?'AI analiz yapıyor…':'Bağlı AI hesaplarıyla incele'}</button><button className="secondary-button error-proposal-button" disabled={proposalBusy||!aiConnections.length} onClick={()=>createErrorProposal(task)}><Code2 size={14}/>{proposalBusy?'Taslak hazırlanıyor…':'Kod düzeltme taslağı oluştur'}</button>
           </article>)}
-          {errorProposals.length>0&&<div className="error-proposals"><div className="error-proposals-title"><b>AI değişiklik önerileri</b><small>Onaylanana kadar dosyalar değişmez</small></div>{errorProposals.map(proposal=><article className="error-proposal" key={proposal.id}><div className="error-proposal-top"><b>{proposal.summary}</b><span className={'proposal-status '+proposal.status}>{proposal.status==='pending'?'Onay bekliyor':proposal.status==='approved'?'Uygulandı':proposal.status==='stale'?'Eski dosya sürümü':'Reddedildi'}</span></div>{proposal.changes.map(change=><details key={change.path}><summary>{change.path}</summary><div className="proposal-diff"><div><b>ÖNCE</b><pre>{change.before}</pre></div><div><b>ÖNERİLEN</b><pre>{change.after}</pre></div></div></details>)}{proposal.status==='pending'&&<div className="proposal-actions"><button className="secondary-button" disabled={proposalBusy} onClick={()=>decideErrorProposal(proposal,'reject')}>Reddet</button><button className="primary-button" disabled={proposalBusy} onClick={()=>decideErrorProposal(proposal,'approve')}><ShieldCheck size={13}/> Değişiklikleri onayla</button></div>}</article>)}</div>}<small className="error-center-note">AI önerileri mevcut dosyalarla sınırlıdır. Onay, değişiklikleri atomik olarak uygular ve yeni dosya revizyonları oluşturur; dosyalar öneriden sonra değişmişse onay reddedilir. Ardından build/test göreviyle doğrulama yapılmalıdır.</small>
+          {errorProposals.length>0&&<div className="error-proposals"><div className="error-proposals-title"><b>AI değişiklik önerileri</b><small>Onaylanana kadar dosyalar değişmez</small></div>{errorProposals.map(proposal=><article className="error-proposal" key={proposal.id}><div className="error-proposal-top"><b>{proposal.summary}</b><span className={'proposal-status '+proposal.status}>{proposal.status==='pending'?'Onay bekliyor':proposal.status==='approved'?'Uygulandı':proposal.status==='stale'?'Eski dosya sürümü':'Reddedildi'}</span></div>{proposal.changes.map(change=><details key={change.path}><summary>{change.path}</summary><div className="proposal-diff"><div><b>ÖNCE</b><pre>{change.before}</pre></div><div><b>ÖNERİLEN</b><pre>{change.after}</pre></div></div></details>)}{proposal.status==='pending'&&<div className="proposal-actions"><button className="secondary-button" disabled={proposalBusy} onClick={()=>decideErrorProposal(proposal,'reject')}>Reddet</button><button className="primary-button" disabled={proposalBusy} onClick={()=>decideErrorProposal(proposal,'approve')}><ShieldCheck size={13}/> Değişiklikleri onayla</button></div>}{proposal.status==='approved'&&<div className="proposal-actions"><button className="secondary-button" disabled={queueBusy||!proposal.taskId} onClick={()=>retestErrorProposal(proposal)}><Terminal size={13}/> Yeniden test et</button></div>}</article>)}</div>}<small className="error-center-note">AI önerileri mevcut dosyalarla sınırlıdır. Onay, değişiklikleri atomik olarak uygular ve yeni dosya revizyonları oluşturur; dosyalar öneriden sonra değişmişse onay reddedilir. Ardından build/test göreviyle doğrulama yapılmalıdır.</small>
         </section>}
         <section className="architecture-note"><div className="note-icon"><ShieldCheck size={19}/></div><div><b>Çalışma alanı · Proje yönetimi etkin</b><p>Hesap ve proje kayıtları sunucuda. AI bağlantıları ve izole Node/Python kod çalıştırma etkin; diğer stüdyo motorları aşamalı olarak eklenecek.</p></div><span className="version">v0.1.0</span></section>
         <section className="section"><div className="section-title"><div><h2>Geliştirme stüdyoları</h2><p>İhtiyacına uygun çalışma ortamını seç.</p></div><span>{filtered.length} STÜDYO</span></div>
