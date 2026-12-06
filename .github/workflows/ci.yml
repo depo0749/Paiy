@@ -46,6 +46,23 @@ jobs:
           done
           curl -fsS -b /tmp/paiy-ci-cookies.txt http://localhost:4000/api/tasks |
             jq -e --arg id "$TASK" '.tasks[] | select(.id==$id and .status=="completed" and .result.exitCode==0 and (.result.stdout | contains("paiy-sandbox-ok")))' >/dev/null
+          curl -fsS -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
+            -d '{"path":"main.py","content":"from message import msg\\nprint(msg)"}' \
+            "http://localhost:4000/api/projects/$PROJECT/files" >/dev/null
+          curl -fsS -b /tmp/paiy-ci-cookies.txt -X PUT -H 'Content-Type: application/json' \
+            -d '{"path":"message.py","content":"msg = \\u0027paiy-python-ok\\u0027"}' \
+            "http://localhost:4000/api/projects/$PROJECT/files" >/dev/null
+          TASK=$(curl -fsS -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' \
+            -d "{\"projectId\":\"$PROJECT\",\"kind\":\"build\",\"payload\":{\"runtime\":\"python\",\"entrypoint\":\"main.py\"}}" \
+            http://localhost:4000/api/tasks | jq -r '.task.id')
+          for attempt in $(seq 1 90); do
+            STATUS=$(curl -fsS -b /tmp/paiy-ci-cookies.txt http://localhost:4000/api/tasks | jq -r --arg id "$TASK" '.tasks[] | select(.id==$id) | .status')
+            [ "$STATUS" = "completed" ] && break
+            [ "$STATUS" = "failed" ] && break
+            sleep 2
+          done
+          curl -fsS -b /tmp/paiy-ci-cookies.txt http://localhost:4000/api/tasks |
+            jq -e --arg id "$TASK" '.tasks[] | select(.id==$id and .status=="completed" and .result.exitCode==0 and (.result.stdout | contains("paiy-python-ok")))' >/dev/null
           docker compose down -v
       - name: Build web app
         run: |
