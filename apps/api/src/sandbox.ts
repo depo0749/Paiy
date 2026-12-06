@@ -128,7 +128,7 @@ export async function executeSandbox(
     await request('/containers/' + Id + '/archive?path=%2Fworkspace', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/x-tar', 'Content-Length': String(archive.byteLength) },
-      body: archive,
+      body: new Uint8Array(archive),
     }, 30_000);
     // Confirm the main program and final archive marker are visible in the
     // mounted workspace before allowing the waiting process to continue.
