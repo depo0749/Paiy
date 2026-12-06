@@ -1,7 +1,7 @@
 import express,{type NextFunction,type Request,type Response} from 'express';
 import cors from 'cors';import cookieParser from 'cookie-parser';import jwt from 'jsonwebtoken';
 import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {PoolClient} from 'pg';
-import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,type AIMessage} from './ai.js';import {parseAIProposal} from './ai-proposals.js';
+import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,type AIMessage} from './ai.js';import {parseAIProposal} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';
 const app=express();app.disable('x-powered-by');
 const allowedOrigins=new Set(config.CORS_ORIGIN.split(',').map(v=>v.trim()).filter(Boolean));
 app.use(cors({origin:(origin,callback)=>{if(!origin||allowedOrigins.has(origin))callback(null,true);else callback(new Error('CORS_ORIGIN_DENIED'));},credentials:true}));
@@ -185,6 +185,49 @@ app.post('/api/projects/:id/error-proposals/:proposalId/approve',async(req,res,n
  }finally{client.release();}
 });
 const taskSchema=z.object({projectId:z.string().uuid(),kind:z.enum(['ai','build','test','minecraft','unity','game']),payload:z.record(z.string(),z.unknown()).default({})});
+const conversationMessageSchema=z.object({
+ role:z.enum(['user','assistant']),
+ content:z.string().min(1).max(30000),
+ taskId:z.string().uuid().optional(),
+ connectionId:z.string().uuid().optional(),
+});
+app.get('/api/projects/:id/chat',async(req,res,next)=>{try{
+ const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
+ if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+ const conversation=await pool.query(
+  'INSERT INTO ai_conversations(id,project_id) VALUES($1,$2) ON CONFLICT(project_id) DO UPDATE SET updated_at=NOW() RETURNING id',
+  [randomUUID(),req.params.id],
+ );
+ const messages=await pool.query(
+  'SELECT id,role,content,task_id AS "taskId",created_at AS "createdAt" FROM ai_conversation_messages WHERE conversation_id=$1 ORDER BY created_at DESC,id DESC LIMIT 200',
+  [conversation.rows[0].id],
+ );
+ res.json({conversationId:conversation.rows[0].id,messages:messages.rows.reverse()});
+}catch(e){next(e);}});
+app.post('/api/projects/:id/chat/messages',async(req,res,next)=>{
+ const parsed=conversationMessageSchema.safeParse(req.body);
+ if(!parsed.success){res.status(400).json({error:'VALIDATION_ERROR',details:parsed.error.flatten()});return;}
+ try{
+  const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
+  if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  if(parsed.data.taskId){
+   const task=await pool.query('SELECT id FROM tasks WHERE id=$1 AND project_id=$2',[parsed.data.taskId,req.params.id]);
+   if(!task.rowCount){res.status(404).json({error:'TASK_NOT_FOUND'});return;}
+  }
+  if(parsed.data.connectionId){
+   const connection=await pool.query('SELECT id FROM ai_connections WHERE id=$1 AND user_id=$2',[parsed.data.connectionId,res.locals.userId]);
+   if(!connection.rowCount){res.status(404).json({error:'AI_CONNECTION_NOT_FOUND'});return;}
+  }
+  const message=await appendConversationMessage(pool,{
+   projectId:req.params.id,
+   role:parsed.data.role,
+   content:parsed.data.content,
+   taskId:parsed.data.taskId,
+   connectionId:parsed.data.connectionId,
+  });
+  res.status(201).json({message});
+ }catch(e){next(e);}
+});
 app.post('/api/tasks',async(req,res,next)=>{const p=taskSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:'VALIDATION_ERROR',details:p.error.flatten()});return;}const {projectId,kind,payload}=p.data;if(kind==='ai'){
  const legacy=typeof payload.connectionId==='string'?[payload.connectionId]:[];
  const rawIds=Array.isArray(payload.connectionIds)?payload.connectionIds:legacy;
@@ -200,7 +243,7 @@ app.post('/api/tasks',async(req,res,next)=>{const p=taskSchema.safeParse(req.bod
  if(accessible.rowCount!==ids.length){res.status(404).json({error:'AI_CONNECTION_NOT_FOUND'});return;}
  payload.connectionIds=ids;payload.mode=mode;payload.messages=messages.data;delete payload.connectionId;
 }
-if(kind==='build'||kind==='test'){const runtime=payload.runtime;const entrypoint=typeof payload.entrypoint==='string'?payload.entrypoint:(runtime==='python'?'main.py':'main.js');const safeEntrypoint=normalizeProjectPath(entrypoint);const ext=runtime==='node'?/\\.(js|cjs|mjs)$/.test(safeEntrypoint||''):runtime==='python'?/\\.py$/.test(safeEntrypoint||''):false;if(!ext){res.status(400).json({error:'INVALID_CODE_TASK',message:'Node için .js/.cjs/.mjs, Python için .py giriş dosyası seçmelisin.'});return;}payload.entrypoint=safeEntrypoint;}try{const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[projectId,res.locals.userId]);if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}if(kind==='ai'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind='ai' AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=3){res.status(429).json({error:'AI_TASK_CONCURRENCY_LIMIT',message:'Aynı anda en fazla üç arka plan AI görevi çalıştırabilirsin.'});return;}if(quota.rows[0].recent>=60){res.status(429).json({error:'AI_TASK_HOURLY_LIMIT',message:'Saatlik AI görev sınırına ulaşıldı.'});return;}}if(kind==='build'||kind==='test'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind IN ('build','test') AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=2){res.status(429).json({error:'CODE_RUN_CONCURRENCY_LIMIT',message:'Aynı hesapta en fazla iki kod çalıştırma görevi aynı anda bekleyebilir veya çalışabilir.'});return;}if(quota.rows[0].recent>=30){res.status(429).json({error:'CODE_RUN_HOURLY_LIMIT',message:'Saatlik kod çalıştırma sınırına ulaşıldı.'});return;}}const id=randomUUID();await pool.query('INSERT INTO tasks(id,project_id,kind,status,payload) VALUES($1,$2,$3,$4,$5)',[id,projectId,kind,'queued',JSON.stringify(payload)]);try{await taskQueue.add(kind,{taskId:id,projectId,payload},{jobId:id,attempts:kind==='ai'?1:3,backoff:{type:'exponential',delay:2000}});}catch(e){await pool.query("UPDATE tasks SET status='queue_error',error='Queue submission failed',updated_at=NOW() WHERE id=$1",[id]);throw e;}res.status(202).json({task:{id,projectId,kind,status:'queued'}});}catch(e){next(e);}});
+if(kind==='build'||kind==='test'){const runtime=payload.runtime;const entrypoint=typeof payload.entrypoint==='string'?payload.entrypoint:(runtime==='python'?'main.py':'main.js');const safeEntrypoint=normalizeProjectPath(entrypoint);const ext=runtime==='node'?/\\.(js|cjs|mjs)$/.test(safeEntrypoint||''):runtime==='python'?/\\.py$/.test(safeEntrypoint||''):false;if(!ext){res.status(400).json({error:'INVALID_CODE_TASK',message:'Node için .js/.cjs/.mjs, Python için .py giriş dosyası seçmelisin.'});return;}payload.entrypoint=safeEntrypoint;}try{const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[projectId,res.locals.userId]);if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}if(kind==='ai'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind='ai' AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=3){res.status(429).json({error:'AI_TASK_CONCURRENCY_LIMIT',message:'Aynı anda en fazla üç arka plan AI görevi çalıştırabilirsin.'});return;}if(quota.rows[0].recent>=60){res.status(429).json({error:'AI_TASK_HOURLY_LIMIT',message:'Saatlik AI görev sınırına ulaşıldı.'});return;}}if(kind==='build'||kind==='test'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind IN ('build','test') AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=2){res.status(429).json({error:'CODE_RUN_CONCURRENCY_LIMIT',message:'Aynı hesapta en fazla iki kod çalıştırma görevi aynı anda bekleyebilir veya çalışabilir.'});return;}if(quota.rows[0].recent>=30){res.status(429).json({error:'CODE_RUN_HOURLY_LIMIT',message:'Saatlik kod çalıştırma sınırına ulaşıldı.'});return;}}const id=randomUUID();const client=await pool.connect();try{await client.query('BEGIN');await client.query('INSERT INTO tasks(id,project_id,kind,status,payload) VALUES($1,$2,$3,$4,$5)',[id,projectId,kind,'queued',JSON.stringify(payload)]);if(kind==='ai'){const firstUser=(payload.messages as Array<{role:string;content:string}>).find(message=>message.role==='user');const firstConnection=Array.isArray(payload.connectionIds)?payload.connectionIds[0]:undefined;if(firstUser)await appendConversationMessage(client,{projectId,taskId:id,role:'user',content:firstUser.content,connectionId:typeof firstConnection==='string'?firstConnection:null});}await client.query('COMMIT');}catch(error){await client.query('ROLLBACK').catch(()=>undefined);throw error;}finally{client.release();}try{await taskQueue.add(kind,{taskId:id,projectId,payload},{jobId:id,attempts:kind==='ai'?1:3,backoff:{type:'exponential',delay:2000}});}catch(e){await pool.query("UPDATE tasks SET status='queue_error',error='Queue submission failed',updated_at=NOW() WHERE id=$1",[id]);throw e;}res.status(202).json({task:{id,projectId,kind,status:'queued'}});}catch(e){next(e);}});
 app.post('/api/tasks/:id/retry',async(req,res,next)=>{
  try{
   const bucket=Math.floor(Date.now()/3_600_000);
