@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 
 type Project = {id:string;name:string;description:string;repositoryUrl?:string;createdAt:string};
+type AIConnection={id:string;provider:string;label:string;model:string};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 type Studio = 'Genel Bakış' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio';
 const studios = [
@@ -26,14 +27,18 @@ function Dashboard() {
   const [projects,setProjects] = useState<Project[]>([]);
   const [projectBusy,setProjectBusy] = useState(false);
   const [projectError,setProjectError] = useState('');
+  const [aiConnections,setAiConnections]=useState<AIConnection[]>([]);
+  const [aiBusy,setAiBusy]=useState(false);
   useEffect(()=>{let alive=true;fetch(API+'/api/projects',{credentials:'include'}).then(async r=>{if(!r.ok)throw new Error('Projeler yüklenemedi.');return r.json();}).then(d=>{if(alive)setProjects(d.projects||[]);}).catch(e=>{if(alive)setProjectError(e.message);});return()=>{alive=false;};},[]);
+  useEffect(()=>{let alive=true;fetch(API+'/api/ai/connections',{credentials:'include'}).then(r=>r.ok?r.json():{connections:[]}).then(d=>{if(alive)setAiConnections(d.connections||[]);}).catch(()=>{});return()=>{alive=false;};},[]);
+  const addAIConnection=async()=>{const provider=window.prompt('Sağlayıcı: openai, anthropic, google veya openai-compatible','openai');if(!provider||!['openai','anthropic','google','openai-compatible'].includes(provider))return;const label=window.prompt('Bağlantı adı',provider);if(!label)return;const model=window.prompt('Model adı',provider==='openai'?'gpt-4o-mini':provider==='anthropic'?'claude-3-5-sonnet-latest':provider==='google'?'gemini-2.0-flash':'model-name');if(!model)return;const apiKey=window.prompt('API anahtarı (sunucuda şifrelenerek saklanır)');if(!apiKey)return;setAiBusy(true);try{const r=await fetch(API+'/api/ai/connections',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider,label,model,apiKey})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Bağlantı eklenemedi.');setAiConnections(c=>[d.connection,...c]);setNotice('AI bağlantısı güvenli şekilde kaydedildi.');}catch(e){setNotice(e instanceof Error?e.message:'AI bağlantısı eklenemedi.');}finally{setAiBusy(false);}};
   const createProject = async()=>{const name=window.prompt('Proje adı');if(!name?.trim())return;setProjectBusy(true);setProjectError('');try{const r=await fetch(API+'/api/projects',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name.trim()})});const d=await r.json();if(!r.ok)throw new Error(d.error==='VALIDATION_ERROR'?'Proje bilgilerini kontrol et.':'Proje oluşturulamadı.');setProjects(p=>[d.project,...p]);setNotice('Proje başarıyla oluşturuldu.');}catch(e){setProjectError(e instanceof Error?e.message:'Sunucuya ulaşılamadı.');}finally{setProjectBusy(false);}};
   const filtered = useMemo(() => studios.filter(s => s.name.toLowerCase().includes(search.toLowerCase())), [search]);
-  const send = () => {
-    if (!prompt.trim()) return;
-    setMessages(current => [...current, prompt.trim()]);
-    setPrompt('');
-    setNotice('Mesaj arayüzde listelendi. Gerçek AI yanıtı için sağlayıcı ve sunucu entegrasyonu gereklidir.');
+  const send = async () => {
+    if (!prompt.trim()||aiBusy) return;
+    const text=prompt.trim();setMessages(current=>[...current,text]);setPrompt('');
+    if(!aiConnections.length){setNotice('Önce bir AI sağlayıcı bağlantısı eklemelisin.');return;}
+    setAiBusy(true);try{const r=await fetch(API+'/api/ai/chat',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({connectionId:aiConnections[0].id,messages:[{role:'user',content:text}]})});const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'AI isteği başarısız.');setMessages(current=>[...current,d.message.content]);}catch(e){setMessages(current=>[...current,'Hata: '+(e instanceof Error?e.message:'AI yanıtı alınamadı.')]);}finally{setAiBusy(false);}
   };
   return <div className="shell">
     <aside className={`sidebar ${sidebarOpen ? '' : 'sidebar-hidden'}`}>
@@ -45,11 +50,11 @@ function Dashboard() {
       <div className="nav-caption nav-gap">STÜDYOLAR</div>
       {studios.map(studio => <button key={studio.name} className={`nav-item ${active === studio.name ? 'selected' : ''}`} onClick={() => setActive(studio.name)}><studio.icon size={17}/>{studio.name}</button>)}
       <div className="nav-caption nav-gap">YÖNETİM</div>
-      <button className="nav-item" onClick={() => setNotice('AI sağlayıcı yönetimi henüz backend entegrasyonu bekliyor.')}><Bot size={17}/>AI bağlantıları</button>
+      <button className="nav-item" onClick={addAIConnection}><Bot size={17}/>AI bağlantıları</button>
       <button className="nav-item" onClick={() => setNotice('Kalıcı görev kuyruğu ve worker altyapısı sonraki aşamada kurulacak.')}><Workflow size={17}/>Bulut görevleri</button>
       <button className="nav-item" onClick={() => setNotice('Ayarlar servisi sonraki aşamada eklenecek.')}><Settings2 size={17}/>Ayarlar</button>
       <div className="sidebar-bottom">
-        <div className="connection"><span className="connection-dot"/><span><b>Arayüz hazır</b><small>Backend bağlantısı yok</small></span></div>
+        <div className="connection"><span className="connection-dot"/><span><b>API bağlı</b><small>{aiConnections.length} AI bağlantısı</small></span></div>
         <div className="profile"><span className="profile-avatar">U</span><span><b>Kullanıcı</b><small>Yerel önizleme</small></span><CircleHelp size={17}/></div>
       </div>
     </aside>
@@ -70,10 +75,10 @@ function Dashboard() {
       </div>
     </main>
     <aside className="ai-panel"><div className="ai-header"><div><div className="ai-heading"><span><Sparkles size={15}/></span><b>AI Komuta Merkezi</b></div><small>PROJE ASİSTANI</small></div><button className="icon-button" onClick={() => setNotice('AI paneli ayarları bağlantı servisiyle birlikte eklenecek.')} aria-label="AI ayarları"><Settings2 size={17}/></button></div>
-      <div className="project-context"><span/>Genel çalışma alanı <ChevronDown size={13}/></div><div className="provider-label">AI BAĞLANTILARI <span>0 BAĞLI</span></div>
-      <div className="no-providers"><Bot size={21}/><b>Henüz AI bağlı değil</b><p>Sağlayıcı bağlantıları eklendiğinde ajanlarını burada yöneteceksin.</p><button className="secondary-button" onClick={() => setNotice('AI sağlayıcı anahtarlarının güvenli sunucu tarafı saklanması henüz uygulanmadı.')}><Plus size={14}/> AI bağlantısı ekle</button></div>
+      <div className="project-context"><span/>Genel çalışma alanı <ChevronDown size={13}/></div><div className="provider-label">AI BAĞLANTILARI <span>{aiConnections.length} BAĞLI</span></div>
+      <div className="no-providers">{aiConnections.length===0?<><Bot size={21}/><b>Henüz AI bağlı değil</b><p>OpenAI, Anthropic, Google veya uyumlu API sağlayıcısı ekleyebilirsin.</p></>:aiConnections.map(c=><div className="provider-item" key={c.id}><span className="provider-status"/><div><b>{c.label}</b><small>{c.provider} · {c.model}</small></div></div>)}<button className="secondary-button" onClick={addAIConnection} disabled={aiBusy}><Plus size={14}/> AI bağlantısı ekle</button></div>
       <div className="chat-history"><div className="chat-label">ÇALIŞMA ALANI SOHBETİ</div>{messages.map((message, index) => <div className="message" key={index}><span className="message-avatar">{index === 0 ? <Sparkles size={13}/> : 'U'}</span><div><b>{index === 0 ? 'DEV Asistan' : 'Sen'}</b><p>{message}</p></div></div>)}</div>
-      <div className="composer"><textarea value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder="Bir görev tanımla..."/><div><span><Terminal size={13}/> AI bağlantısı gerekli</span><button disabled={!prompt.trim()} onClick={send}>Gönder ↑</button></div></div><div className="ai-foot">AI yanıtları için sağlayıcı bağlantısı gerekir.</div>
+      <div className="composer"><textarea value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} placeholder="Bir görev tanımla..."/><div><span><Terminal size={13}/> {aiConnections.length?'Gerçek AI bağlantısı':'AI bağlantısı gerekli'}</span><button disabled={!prompt.trim()||aiBusy} onClick={send}>{aiBusy?'Yanıt bekleniyor…':'Gönder ↑'}</button></div></div><div className="ai-foot">AI yanıtları için sağlayıcı bağlantısı gerekir.</div>
     </aside>
   </div>;
 }
