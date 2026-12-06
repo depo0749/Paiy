@@ -72,6 +72,9 @@ services:
   sandbox-engine:
     image: docker:29.10.1-dind-rootless
     privileged: true
+    mem_limit: 2g
+    cpus: 3.0
+    pids_limit: 1024
     environment:
       DOCKER_TLS_CERTDIR: ""
     command: ["dockerd"]
