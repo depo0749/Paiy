@@ -1,24 +1,20 @@
-# API and persistent task queue
+# API, authentication and persistent task queue
+## Setup
+Copy root .env.example to .env, set strong JWT/database secrets, then run docker compose up --build.
+For an existing DB, run infra/postgres/migrations/002_users_and_project_ownership.sql once. Fresh DBs receive the updated init schema.
 
-This is the first backend foundation, not the finished platform.
+## Authentication
+- POST /api/auth/register: { "email", "password", "displayName" } (password min 10 chars)
+- POST /api/auth/login: { "email", "password" }
+- GET /api/auth/me: current account
+- POST /api/auth/logout: clear session
+- GET /api/auth/github: start OAuth if GitHub app credentials are configured
+GitHub OAuth requires callback URL exactly matching GITHUB_CALLBACK_URL and read:user + user:email scopes. A verified primary email is required. Sessions use signed HTTP-only SameSite=Lax cookies; set COOKIE_SECURE=true behind HTTPS.
 
-## Start locally
-
-1. Copy `.env.example` to `.env` and replace both secrets.
-2. Start infrastructure: `docker compose up -d postgres redis`.
-3. From `apps/api`, run `npm install`, then `npm run dev` in one terminal and `npm run worker` in another.
-4. Health check: `GET http://localhost:4000/health`.
-
-Or run the complete local stack with `docker compose up`. Docker Compose mounts the source and installs API dependencies in its containers.
-
-## API
-
-All `/api/*` routes require `Authorization: Bearer <API_TOKEN>`.
-
-- `GET /health` — PostgreSQL and Redis health.
-- `GET /api/projects` — list projects.
-- `POST /api/projects` — create a project: `{ "name": "My project", "description": "" }`.
-- `POST /api/tasks` — enqueue a durable task: `{ "projectId": "<uuid>", "kind": "build", "payload": {} }`.
-- `GET /api/tasks/:id` — inspect task state and result.
-
-The queue uses Redis persistence, retry/backoff and stalled-job recovery. PostgreSQL stores the durable project/task record. The current worker intentionally marks jobs as `blocked` with `EXECUTOR_NOT_CONFIGURED`: real AI, build, Unity, Minecraft and game executors are not implemented yet. The static API token is a development gate, not user authentication or multi-tenant authorization. Do not expose this stack publicly until OAuth/local accounts, per-user authorization, secret management, rate limits and isolated execution sandboxes are implemented.
+## Projects and tasks
+All other /api routes require a session. Project listing/creation and task access are scoped to the authenticated owner.
+- GET /api/projects
+- POST /api/projects: { "name": "My project", "description": "" }
+- POST /api/tasks: { "projectId": "<uuid>", "kind": "build", "payload": {} }
+- GET /api/tasks/:id
+The Redis/BullMQ worker retains retries and stalled-job recovery. Until studio executors are implemented, it marks tasks blocked with EXECUTOR_NOT_CONFIGURED. This is an initial auth foundation, not production-ready: add rate limiting, email verification/password reset, CSRF controls, audit logging and managed secrets before public launch.
