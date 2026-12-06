@@ -94,4 +94,4 @@ volumes:
 
 networks:
   sandbox:
-    internal: true
+    driver: bridge
