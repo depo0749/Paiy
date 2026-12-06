@@ -1,6 +1,6 @@
 import express,{type NextFunction,type Request,type Response} from 'express';
 import cors from 'cors';import cookieParser from 'cookie-parser';import jwt from 'jsonwebtoken';
-import {randomUUID} from 'node:crypto';import {z} from 'zod';
+import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {PoolClient} from 'pg';
 import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {aiRouter} from './ai.js';
 const app=express();app.disable('x-powered-by');
 const allowedOrigins=new Set(config.CORS_ORIGIN.split(',').map(v=>v.trim()).filter(Boolean));
@@ -16,22 +16,82 @@ const projectSchema=z.object({name:z.string().trim().min(1).max(120),description
 app.get('/api/projects',async(_req,res,next)=>{try{const q=await pool.query('SELECT id,name,description,repository_url AS "repositoryUrl",created_at AS "createdAt",updated_at AS "updatedAt" FROM projects WHERE owner_id=$1 ORDER BY updated_at DESC LIMIT 200',[res.locals.userId]);res.json({projects:q.rows});}catch(e){next(e);}});
 app.post('/api/projects',async(req,res,next)=>{const p=projectSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:'VALIDATION_ERROR',details:p.error.flatten()});return;}try{const {name,description,repositoryUrl}=p.data;const q=await pool.query('INSERT INTO projects(id,owner_id,name,description,repository_url) VALUES($1,$2,$3,$4,$5) RETURNING id,name,description,repository_url AS "repositoryUrl",created_at AS "createdAt"',[randomUUID(),res.locals.userId,name,description,repositoryUrl??null]);res.status(201).json({project:q.rows[0]});}catch(e){next(e);}});
 const fileInput=z.object({path:z.string().trim().min(1).max(240),content:z.string().max(200000)});
+const restoreFileInput=z.object({path:z.string().trim().min(1).max(240),revision:z.number().int().positive()});
+async function persistVersionedFile(client:PoolClient,projectId:string,userId:string,path:string,content:string){
+ const current=await client.query('SELECT id,path,content,updated_at AS "updatedAt" FROM project_files WHERE project_id=$1 AND path=$2 FOR UPDATE',[projectId,path]);
+ const usage=await client.query('SELECT COUNT(*)::int AS count,COALESCE(SUM(OCTET_LENGTH(content)),0)::int AS bytes FROM project_files WHERE project_id=$1',[projectId]);
+ const nextBytes=usage.rows[0].bytes-(current.rowCount?Buffer.byteLength(current.rows[0].content,'utf8'):0)+Buffer.byteLength(content,'utf8');
+ if((!current.rowCount&&usage.rows[0].count>=300)||nextBytes>5*1024*1024)throw new Error('PROJECT_FILE_QUOTA_EXCEEDED');
+ if(current.rowCount&&current.rows[0].content===content){
+  const latest=await client.query('SELECT COALESCE(MAX(revision),0)::int AS revision FROM project_file_versions WHERE file_id=$1',[current.rows[0].id]);
+  if(latest.rows[0].revision>0)return {...current.rows[0],revision:latest.rows[0].revision};
+ }
+ const fileId=current.rowCount?current.rows[0].id:randomUUID();
+ let saved;
+ if(current.rowCount){
+  saved=await client.query('UPDATE project_files SET content=$1,updated_at=NOW() WHERE id=$2 RETURNING path,content,updated_at AS "updatedAt"',[content,fileId]);
+ }else{
+  saved=await client.query('INSERT INTO project_files(id,project_id,path,content) VALUES($1,$2,$3,$4) RETURNING path,content,updated_at AS "updatedAt"',[fileId,projectId,path,content]);
+ }
+ const revision=await client.query('SELECT COALESCE(MAX(revision),0)::int+1 AS revision FROM project_file_versions WHERE file_id=$1',[fileId]);
+ const revisionNumber=revision.rows[0].revision as number;
+ await client.query('INSERT INTO project_file_versions(id,file_id,revision,content,created_by) VALUES($1,$2,$3,$4,$5)',[randomUUID(),fileId,revisionNumber,content,userId]);
+ await client.query('DELETE FROM project_file_versions WHERE file_id=$1 AND revision<=$2',[fileId,revisionNumber-50]);
+ await client.query('UPDATE projects SET updated_at=NOW() WHERE id=$1',[projectId]);
+ return {...saved.rows[0],revision:revisionNumber};
+}
 app.get('/api/projects/:id/files',async(req,res,next)=>{try{
  const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
  if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
  const q=await pool.query('SELECT path,content,updated_at AS "updatedAt" FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 300',[req.params.id]);
  res.json({files:q.rows});
 }catch(e){next(e);}});
-app.put('/api/projects/:id/files',async(req,res,next)=>{const parsed=fileInput.safeParse(req.body);if(!parsed.success){res.status(400).json({error:'VALIDATION_ERROR',details:parsed.error.flatten()});return;}
+app.put('/api/projects/:id/files',async(req,res,next)=>{
+ const parsed=fileInput.safeParse(req.body);if(!parsed.success){res.status(400).json({error:'VALIDATION_ERROR',details:parsed.error.flatten()});return;}
  const path=normalizeProjectPath(parsed.data.path);if(!path){res.status(400).json({error:'INVALID_PROJECT_PATH'});return;}
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const owned=await client.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2 FOR UPDATE',[req.params.id,res.locals.userId]);
+  if(!owned.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  const file=await persistVersionedFile(client,req.params.id,res.locals.userId,path,parsed.data.content);
+  await client.query('COMMIT');
+  res.json({file});
+ }catch(e){
+  await client.query('ROLLBACK').catch(()=>undefined);
+  if(e instanceof Error&&e.message==='PROJECT_FILE_QUOTA_EXCEEDED'){res.status(413).json({error:e.message});return;}
+  next(e);
+ }finally{client.release();}
+});
+app.get('/api/projects/:id/file-versions',async(req,res,next)=>{
+ const pathValue=typeof req.query.path==='string'?req.query.path:'';
+ const path=normalizeProjectPath(pathValue);if(!path){res.status(400).json({error:'INVALID_PROJECT_PATH'});return;}
  try{
   const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
   if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
-  const usage=await pool.query('SELECT COUNT(*)::int AS count,COALESCE(SUM(OCTET_LENGTH(content)),0)::int AS bytes,BOOL_OR(path=$2) AS has_path FROM project_files WHERE project_id=$1',[req.params.id,path]);
-  if(!usage.rows[0].has_path&&(usage.rows[0].count>=300||usage.rows[0].bytes+Buffer.byteLength(parsed.data.content,'utf8')>5*1024*1024)){res.status(413).json({error:'PROJECT_FILE_QUOTA_EXCEEDED'});return;}
-  const q=await pool.query('INSERT INTO project_files(id,project_id,path,content) VALUES($1,$2,$3,$4) ON CONFLICT(project_id,path) DO UPDATE SET content=EXCLUDED.content,updated_at=NOW() RETURNING path,content,updated_at AS "updatedAt"',[randomUUID(),req.params.id,path,parsed.data.content]);
-  res.json({file:q.rows[0]});
- }catch(e){next(e);}});
+  const q=await pool.query('SELECT v.revision,v.created_at AS "createdAt",u.display_name AS "createdBy" FROM project_file_versions v JOIN project_files f ON f.id=v.file_id LEFT JOIN users u ON u.id=v.created_by WHERE f.project_id=$1 AND f.path=$2 ORDER BY v.revision DESC LIMIT 50',[req.params.id,path]);
+  res.json({versions:q.rows});
+ }catch(e){next(e);}
+});
+app.post('/api/projects/:id/files/restore',async(req,res,next)=>{
+ const parsed=restoreFileInput.safeParse(req.body);if(!parsed.success){res.status(400).json({error:'VALIDATION_ERROR',details:parsed.error.flatten()});return;}
+ const path=normalizeProjectPath(parsed.data.path);if(!path){res.status(400).json({error:'INVALID_PROJECT_PATH'});return;}
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const owned=await client.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2 FOR UPDATE',[req.params.id,res.locals.userId]);
+  if(!owned.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  const source=await client.query('SELECT v.content FROM project_file_versions v JOIN project_files f ON f.id=v.file_id WHERE f.project_id=$1 AND f.path=$2 AND v.revision=$3',[req.params.id,path,parsed.data.revision]);
+  if(!source.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'FILE_VERSION_NOT_FOUND'});return;}
+  const file=await persistVersionedFile(client,req.params.id,res.locals.userId,path,source.rows[0].content);
+  await client.query('COMMIT');
+  res.json({file,restoredFromRevision:parsed.data.revision});
+ }catch(e){
+  await client.query('ROLLBACK').catch(()=>undefined);
+  if(e instanceof Error&&e.message==='PROJECT_FILE_QUOTA_EXCEEDED'){res.status(413).json({error:e.message});return;}
+  next(e);
+ }finally{client.release();}
+});
 const taskSchema=z.object({projectId:z.string().uuid(),kind:z.enum(['ai','build','test','minecraft','unity','game']),payload:z.record(z.string(),z.unknown()).default({})});
 app.post('/api/tasks',async(req,res,next)=>{const p=taskSchema.safeParse(req.body);if(!p.success){res.status(400).json({error:'VALIDATION_ERROR',details:p.error.flatten()});return;}const {projectId,kind,payload}=p.data;if(kind==='build'||kind==='test'){const runtime=payload.runtime;const entrypoint=typeof payload.entrypoint==='string'?payload.entrypoint:(runtime==='python'?'main.py':'main.js');const safeEntrypoint=normalizeProjectPath(entrypoint);const ext=runtime==='node'?/\\.(js|cjs|mjs)$/.test(safeEntrypoint||''):runtime==='python'?/\\.py$/.test(safeEntrypoint||''):false;if(!ext){res.status(400).json({error:'INVALID_CODE_TASK',message:'Node için .js/.cjs/.mjs, Python için .py giriş dosyası seçmelisin.'});return;}payload.entrypoint=safeEntrypoint;}try{const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[projectId,res.locals.userId]);if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}if(kind==='ai'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind='ai' AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=3){res.status(429).json({error:'AI_TASK_CONCURRENCY_LIMIT',message:'Aynı anda en fazla üç arka plan AI görevi çalıştırabilirsin.'});return;}if(quota.rows[0].recent>=60){res.status(429).json({error:'AI_TASK_HOURLY_LIMIT',message:'Saatlik AI görev sınırına ulaşıldı.'});return;}}if(kind==='build'||kind==='test'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind IN ('build','test') AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=2){res.status(429).json({error:'CODE_RUN_CONCURRENCY_LIMIT',message:'Aynı hesapta en fazla iki kod çalıştırma görevi aynı anda bekleyebilir veya çalışabilir.'});return;}if(quota.rows[0].recent>=30){res.status(429).json({error:'CODE_RUN_HOURLY_LIMIT',message:'Saatlik kod çalıştırma sınırına ulaşıldı.'});return;}}const id=randomUUID();await pool.query('INSERT INTO tasks(id,project_id,kind,status,payload) VALUES($1,$2,$3,$4,$5)',[id,projectId,kind,'queued',JSON.stringify(payload)]);try{await taskQueue.add(kind,{taskId:id,projectId,payload},{jobId:id,attempts:kind==='ai'?1:3,backoff:{type:'exponential',delay:2000}});}catch(e){await pool.query("UPDATE tasks SET status='queue_error',error='Queue submission failed',updated_at=NOW() WHERE id=$1",[id]);throw e;}res.status(202).json({task:{id,projectId,kind,status:'queued'}});}catch(e){next(e);}});
 app.get('/api/tasks',async(req,res,next)=>{try{const q=await pool.query('SELECT t.id,t.project_id AS "projectId",p.name AS "projectName",t.kind,t.status,t.result,t.error,t.attempts,t.created_at AS "createdAt",t.updated_at AS "updatedAt" FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 ORDER BY t.created_at DESC LIMIT 100',[res.locals.userId]);res.json({tasks:q.rows});}catch(e){next(e);}});
