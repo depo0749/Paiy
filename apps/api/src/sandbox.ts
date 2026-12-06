@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { normalizeProjectPath } from './project-files.js';
+import { createTar, type SandboxFile } from './sandbox-archive.js';
 
 type Runtime = 'node' | 'python';
-import { createTar, type SandboxFile } from './sandbox-archive.js';
 export type SandboxResult = {
   runtime: Runtime;
   entrypoint: string;
