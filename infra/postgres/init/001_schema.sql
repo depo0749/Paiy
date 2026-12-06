@@ -7,3 +7,13 @@ CREATE TABLE IF NOT EXISTS ai_connections(id UUID PRIMARY KEY,user_id UUID NOT N
 CREATE INDEX IF NOT EXISTS ai_connections_user_created_idx ON ai_connections(user_id,created_at DESC);
 CREATE TABLE IF NOT EXISTS project_files(id UUID PRIMARY KEY,project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,path VARCHAR(240) NOT NULL,content TEXT NOT NULL DEFAULT '',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(project_id,path),CHECK(length(path)>0));
 CREATE INDEX IF NOT EXISTS project_files_project_path_idx ON project_files(project_id,path);
+CREATE TABLE IF NOT EXISTS project_file_versions (
+  id UUID PRIMARY KEY,
+  file_id UUID NOT NULL REFERENCES project_files(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL CHECK (revision > 0),
+  content TEXT NOT NULL,
+  created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(file_id, revision)
+);
+CREATE INDEX IF NOT EXISTS project_file_versions_recent_idx ON project_file_versions(file_id, revision DESC);
