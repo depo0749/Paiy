@@ -30,16 +30,16 @@ Sandbox ağı kapalı olduğundan npm/pip paket indirme şu an yapılmaz. Node/P
 4. Web için proje kökünde `npm install && npm run dev` çalıştırın. Varsayılan adresler web `http://localhost:5173`, API `http://localhost:4000`.
 5. API sağlık kontrolü: `http://localhost:4000/health`.
 
-Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `002_users_and_project_ownership.sql`, `003_ai_connections.sql`, `004_project_files.sql`, `005_project_file_versions.sql`, `006_github_repo_connections.sql`, `007_ai_change_proposals.sql`. Yeni veritabanlarında başlangıç şeması güncel tabloları oluşturur.
+Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `002_users_and_project_ownership.sql`, `003_ai_connections.sql`, `004_project_files.sql`, `005_project_file_versions.sql`, `006_github_repo_connections.sql`, `007_ai_change_proposals.sql`, `008_task_heartbeats_logs.sql` ve `009_task_checkpoints.sql`. Yeni veritabanlarında başlangıç şeması güncel tabloları oluşturur.
 
 ## Henüz tamamlanmayan şartname kapsamı
 
 - GitHub tarafında branch seçimi, tam Git clone/pull, merge/rebase, silinen dosyaları uzak depoyla senkronize etme, PR oluşturma ve conflict çözümü. Mevcut import metin dosyalarıyla sınırlıdır; push yalnızca proje dosyalarını yeni commit olarak ekler/günceller.
 - Code-OSS/Monaco editörü, LSP, çoklu sekme, gerçek terminal, debugger, Git arayüzü ve web canlı önizleme.
-- Çoklu AI görev orkestrasyonu (ortak ekip/bağımsız/paralel-karşılaştırmalı modlar), branch/worktree çatışma çözümü ve onaylı diff birleştirme.
+- AI görev orkestrasyonu (tekli, paralel, karşılaştırmalı ve ekip modları) çalışır; ancak ajan çıktıları öneri olarak saklanır. Ajanların ayrı branch/worktree üzerinde doğrudan kod üretmesi, çakışma çözümü ve otomatik merge henüz yok.
 - Error Center için ayrı Git branch/worktree üzerinde AI düzeltmesi, Git diff/merge onayı ve otomatik test/audit trail. Mevcut onay akışı ana proje dosyalarına revision geçmişi ile yazıyor; branch tabanlı birleştirme henüz yok.
 - Unity 3D Studio, gerçek Minecraft runtime/test sunucusu ve 2D/3D Game Studio motor yürütücüleri.
-- Durable checkpoint/restore, pause/resume, ayrıntılı worker heartbeat ve üretim depolama/backup.
+- AI ajan adımları için kalıcı checkpoint, worker heartbeat, görev logları ve başarısız görevleri yeniden kuyruğa alma uygulanmıştır. Kullanıcı tarafından pause/resume, genel görev/workspace checkpoint-restore, object storage ve otomatik yedekleme henüz yok.
  
 Bu sürümde Unity, Minecraft ve Game Studio kartları henüz çalışan motorlar değildir; bu görevler desteklenmeyen executor nedeniyle `blocked` durumunda görünür. CI, Docker Compose biçimini, frontend/API derlemelerini, API testlerini ve yüksek önem seviyesindeki npm audit bulgularını doğrular; gerçek Docker sandbox runtime uçtan uca testi ayrıca yapılmalıdır.
 
