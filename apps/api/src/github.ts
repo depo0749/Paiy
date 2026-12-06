@@ -1,5 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { pool } from './db.js';
 import { connection as redis } from './queue.js';
@@ -7,6 +7,19 @@ import { decryptSecret } from './secrets.js';
 import { normalizeProjectPath } from './project-files.js';
 
 export const githubRouter = Router();
+
+const connectCookieOptions={httpOnly:true,secure:process.env.COOKIE_SECURE==='true',sameSite:'lax' as const,path:'/api/auth/github/callback',maxAge:10*60*1000};
+
+githubRouter.get('/connect',githubRateLimit,async(_req,res)=>{
+  const clientId=process.env.GITHUB_CLIENT_ID;
+  const callback=process.env.GITHUB_CALLBACK_URL;
+  if(!clientId||!process.env.GITHUB_CLIENT_SECRET||!callback){res.status(503).json({error:'GITHUB_OAUTH_NOT_CONFIGURED'});return;}
+  const state=randomBytes(32).toString('hex');
+  await redis.set('oauth:github-connect:'+state,String(res.locals.userId),'EX',600);
+  res.cookie('paiy_github_connect_state',state,connectCookieOptions);
+  const query=new URLSearchParams({client_id:clientId,redirect_uri:callback,scope:'repo',state});
+  res.redirect('https://github.com/login/oauth/authorize?'+query.toString());
+});
 
 const githubHeaders = (token: string) => ({
   Authorization: 'Bearer ' + token,
@@ -153,7 +166,7 @@ githubRouter.post('/repositories/import', githubRateLimit, async (req, res, next
   try {
     const account = await accountForUser(parsed.data.accountId, res.locals.userId);
     const { data: repository, owner, repo } = await getRepository(account.token, parsed.data.repository);
-    if (!repository.permissions?.pull) { res.status(403).json({ error: 'REPOSITORY_READ_PERMISSION_REQUIRED' }); return; }
+    
     const branch = String(repository.default_branch || 'main');
     const { commitSha, treeSha } = await resolveBranch(account.token, owner, repo, branch);
     const treeData = await githubRequest(account.token, '/repos/' + owner + '/' + repo + '/git/trees/' + treeSha + '?recursive=1');
