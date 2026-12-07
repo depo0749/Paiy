@@ -445,7 +445,7 @@ export async function executeMinecraftServerTest(input: MinecraftServerTestInput
     const baseArchive = createTar([
       { path: 'fabric-server-launch.jar', content: launcherJar },
       { path: 'eula.txt', content: 'eula=true\n' },
-      { path: 'ops.json', content: JSON.stringify([{uuid:offlinePlayerUuid(clientUsername),name:clientUsername,level:4,bypassesPlayerLimit:false}],null,2)+'\\n' },
+      { path: 'ops.json', content: JSON.stringify([{uuid:offlinePlayerUuid(clientUsername),name:clientUsername,level:4,bypassesPlayerLimit:false}],null,2)+'\n' },
       { path: 'server.properties', content: [
         'online-mode=false', 'view-distance=4', 'simulation-distance=4', 'difficulty=peaceful',
         'gamemode=creative', 'motd=Paiy Isolated Test', 'max-players=2', 'spawn-protection=0',
