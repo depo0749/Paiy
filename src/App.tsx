@@ -32,7 +32,7 @@ function editorLanguage(path:string):string{
     html:'html',htm:'html',css:'css',scss:'scss',less:'less',
     md:'markdown',mdx:'markdown',yml:'yaml',yaml:'yaml',
     sh:'shell',bash:'shell',zsh:'shell',sql:'sql',xml:'xml',svg:'xml',
-    java:'java',cs:'csharp',cpp:'cpp',c:'c',h:'cpp',go:'go',rs:'rust',
+    java:'java',cs:'csharp',cpp:'cpp',c:'cpp',h:'cpp',go:'go',rs:'rust',
     php:'php',rb:'ruby',toml:'ini',ini:'ini',dockerfile:'dockerfile'
   };
   return languages[extension]||'plaintext';
