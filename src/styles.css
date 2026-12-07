@@ -340,3 +340,19 @@
 .game-ai-panel small{opacity:.7}
 .terminal-panel{margin-top:8px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;background:#0b1020}
 .terminal-host{height:260px;padding:6px 8px}
+
+
+/* Layered Minecraft map workbench */
+.minecraft-map-panel{border-color:#3a3f54;background:linear-gradient(145deg,#151a29,#111722)}
+.minecraft-map-grid{display:grid;grid-template-columns:minmax(280px,.9fr) minmax(0,1.1fr);gap:15px;align-items:start}
+.minecraft-map-textarea{width:100%;min-height:170px;resize:vertical;padding:10px;border:1px solid #30384a;border-radius:6px;background:#0a111c;color:#d5dfef;font:10px/1.65 'SFMono-Regular',Consolas,monospace;white-space:pre;tab-size:2}
+.minecraft-map-textarea:focus{outline:none;border-color:#8274d7}
+.minecraft-map-palette{min-height:78px;white-space:pre;overflow-wrap:normal}
+.minecraft-map-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0}
+.minecraft-map-stats>span{min-width:0;padding:9px;border:1px solid #30394b;border-radius:6px;background:#0c121d}
+.minecraft-map-stats b{display:block;color:#d6cafa;font:600 12px 'Space Grotesk';overflow-wrap:anywhere}
+.minecraft-map-stats small{display:block;margin-top:4px;color:#78859b;font-size:7px;letter-spacing:.5px}
+.minecraft-map-panel .minecraft-fabric-form>label>small{display:block;color:#78869d;font-size:8px;line-height:1.5}
+.minecraft-map-panel .minecraft-file-list{max-height:300px}
+@media(max-width:900px){.minecraft-map-grid{grid-template-columns:1fr}}
+@media(max-width:560px){.minecraft-map-stats{grid-template-columns:1fr 1fr}.minecraft-map-textarea{font-size:9px}}
