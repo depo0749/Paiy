@@ -8,6 +8,7 @@ import {encryptSecret} from './secrets.js';
 import {config} from './config.js';
 import {connection} from './queue.js';
 export const authRouter=Router();
+authRouter.get('/providers',(_req,res)=>res.json({emailPassword:true,githubOAuth:Boolean(config.GITHUB_CLIENT_ID&&config.GITHUB_CLIENT_SECRET)}));
 const cookie='paiy_session';
 const githubStateCookie='paiy_github_oauth_state';
 const githubConnectCookie='paiy_github_connect_state';
