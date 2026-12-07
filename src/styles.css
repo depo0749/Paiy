@@ -302,3 +302,8 @@
 .minecraft-build-log pre{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#0a0e16;border:1px solid #252d3e;border-radius:7px;padding:10px;color:#c1c9d8;font:8px/1.5 'SFMono-Regular',Consolas,monospace}
 @media(max-width:900px){.minecraft-fabric-grid{grid-template-columns:1fr}}
 @media(max-width:560px){.minecraft-artifact-row{align-items:flex-start;flex-direction:column}.minecraft-artifact-row>a{align-self:flex-start}}
+
+
+.minecraft-resource-assets{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.minecraft-resource-assets span{padding:7px 8px;border:1px solid #2c3546;border-radius:6px;background:#0c121d;color:#adb8ca;font:8px 'SFMono-Regular',Consolas,monospace;overflow-wrap:anywhere}
+@media(max-width:560px){.minecraft-resource-assets{grid-template-columns:1fr}}

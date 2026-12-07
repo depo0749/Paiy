@@ -79,6 +79,11 @@ function Dashboard() {
   const [minecraftFabricRoot,setMinecraftFabricRoot]=useState('');
   const [minecraftFabricFiles,setMinecraftFabricFiles]=useState<string[]>([]);
   const [minecraftFabricTaskId,setMinecraftFabricTaskId]=useState('');
+  const [minecraftResourcePackName,setMinecraftResourcePackName]=useState('Paiy Macera Kaynak Paketi');
+  const [minecraftResourceNamespace,setMinecraftResourceNamespace]=useState('paiy_adventure');
+  const [minecraftResourceDescription,setMinecraftResourceDescription]=useState('Paiy Adventure kılıç modeli ve texture kaynak paketi');
+  const [minecraftResourcePackRoot,setMinecraftResourcePackRoot]=useState('');
+  const [minecraftResourcePackTaskId,setMinecraftResourcePackTaskId]=useState('');
   const [queueBusy,setQueueBusy]=useState(false);
   const [ideProjectId,setIdeProjectId]=useState('');
   const [ideRuntime,setIdeRuntime]=useState<'node'|'python'>('node');
@@ -116,6 +121,9 @@ function Dashboard() {
         const all=(d.files||[]) as {path:string;content:string}[];
         const roots=all.filter(file=>file.path.startsWith('datapacks/')&&file.path.endsWith('/pack.mcmeta')).map(file=>file.path.slice(0,-'/pack.mcmeta'.length));
         const fabricRoots=all.filter(file=>file.path.startsWith('minecraft/fabric/')&&file.path.endsWith('/src/main/resources/fabric.mod.json')).map(file=>file.path.slice(0,-'/src/main/resources/fabric.mod.json'.length));
+        const resourceRoots=all.filter(file=>file.path.startsWith('minecraft/resourcepacks/')&&file.path.endsWith('/pack.mcmeta')).map(file=>file.path.slice(0,-'/pack.mcmeta'.length));
+        const selectedResourceRoot=minecraftResourcePackRoot&&resourceRoots.includes(minecraftResourcePackRoot)?minecraftResourcePackRoot:(resourceRoots[0]||'');
+        setMinecraftResourcePackRoot(selectedResourceRoot);
         const selectedFabricRoot=minecraftFabricRoot&&fabricRoots.includes(minecraftFabricRoot)?minecraftFabricRoot:(fabricRoots[0]||'');
         setMinecraftFabricRoot(selectedFabricRoot);
         setMinecraftFabricFiles(selectedFabricRoot?all.filter(file=>file.path.startsWith(selectedFabricRoot+'/')).map(file=>file.path):[]);
@@ -363,6 +371,56 @@ function Dashboard() {
     }catch(e){setNotice(e instanceof Error?e.message:'Fabric derlemesi başlatılamadı.');}
     finally{setMinecraftBusy(false);}
   };
+  const createMinecraftResourcePack=async()=>{
+    if(minecraftBusy)return;
+    if(!minecraftProjectId){setNotice('Önce Minecraft için bir proje seç.');return;}
+    setMinecraftBusy(true);
+    try{
+      const r=await fetch(API+'/api/projects/'+minecraftProjectId+'/minecraft/resource-pack',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        name:minecraftResourcePackName,namespace:minecraftResourceNamespace.toLowerCase(),description:minecraftResourceDescription
+      })});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.message||d.error||'Resource Pack oluşturulamadı.');
+      setMinecraftResourcePackRoot(d.packRoot);
+      setMinecraftResourcePackTaskId('');
+      setNotice('Minecraft 26.3 / Resource Pack 97.1 dosyaları proje deposuna kaydedildi.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Resource Pack oluşturulamadı.');}
+    finally{setMinecraftBusy(false);}
+  };
+  const validateMinecraftResourcePack=async()=>{
+    if(minecraftBusy)return;
+    if(!minecraftProjectId||!minecraftResourcePackRoot){setNotice('Önce bir Resource Pack oluştur.');return;}
+    setMinecraftBusy(true);
+    try{
+      const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        projectId:minecraftProjectId,kind:'minecraft',payload:{operation:'validate_resource_pack',packRoot:minecraftResourcePackRoot}
+      })});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.message||d.error||'Resource Pack doğrulama görevi başlatılamadı.');
+      const project=projects.find(item=>item.id===minecraftProjectId);
+      setMinecraftResourcePackTaskId(d.task.id);
+      setSelectedTaskId(d.task.id);
+      setCloudTasks(tasks=>[{id:d.task.id,projectId:minecraftProjectId,projectName:project?.name||'Proje',kind:'minecraft',status:'queued',createdAt:new Date().toISOString()},...tasks]);
+      setNotice('Resource Pack doğrulaması kalıcı worker kuyruğuna alındı.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Resource Pack doğrulaması başlatılamadı.');}
+    finally{setMinecraftBusy(false);}
+  };
+  const downloadMinecraftResourcePack=async()=>{
+    if(!minecraftProjectId||!minecraftResourcePackRoot){setNotice('Önce indirilecek bir Resource Pack oluştur.');return;}
+    setMinecraftBusy(true);
+    try{
+      const url=API+'/api/projects/'+minecraftProjectId+'/minecraft/resource-pack/export?packRoot='+encodeURIComponent(minecraftResourcePackRoot);
+      const r=await fetch(url,{credentials:'include'});
+      if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.message||d.error||'ZIP hazırlanamadı. Önce Resource Pack doğrulamasını çalıştır.');}
+      const blob=await r.blob();
+      const objectUrl=URL.createObjectURL(blob);
+      const anchor=document.createElement('a');
+      anchor.href=objectUrl;anchor.download=minecraftResourcePackRoot.split('/').pop()+'.zip';
+      document.body.appendChild(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(objectUrl);
+      setNotice('Minecraft Resource Pack ZIP dosyası hazırlandı.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Resource Pack ZIP indirilemedi.');}
+    finally{setMinecraftBusy(false);}
+  };
   const openMinecraftFile=async(path:string)=>{
     if(!minecraftProjectId)return;
     try{
@@ -572,12 +630,12 @@ function Dashboard() {
         </section>}
         {active==='Minecraft Studio'&&<section className="minecraft-workspace">
           <div className="minecraft-heading">
-            <div><b><Layers3 size={18}/> Minecraft Studio</b><p>Datapack ve Fabric mod projeleri oluştur, düzenle ve sunucu worker'ında derle.</p></div>
+            <div><b><Layers3 size={18}/> Minecraft Studio</b><p>Datapack, Resource Pack ve Fabric modlarını üret; dosyaları düzenle, doğrula ve dışa aktar.</p></div>
             <span className="minecraft-status"><span/> DATAPACK WORKBENCH</span>
           </div>
           <div className="minecraft-project-bar">
             <label>Proje
-              <select value={minecraftProjectId} onChange={e=>{setMinecraftProjectId(e.target.value);setMinecraftPackRoot('');setMinecraftFiles([]);setMinecraftTaskId('');setMinecraftFabricRoot('');setMinecraftFabricFiles([]);setMinecraftFabricTaskId('');}}>
+              <select value={minecraftProjectId} onChange={e=>{setMinecraftProjectId(e.target.value);setMinecraftPackRoot('');setMinecraftFiles([]);setMinecraftTaskId('');setMinecraftFabricRoot('');setMinecraftFabricFiles([]);setMinecraftFabricTaskId('');setMinecraftResourcePackRoot('');setMinecraftResourcePackTaskId('');}}>
                 <option value="">Proje seç</option>{projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}
               </select>
             </label>
@@ -636,11 +694,38 @@ function Dashboard() {
               <button className="secondary-button" onClick={()=>{setSelectedTaskId(task.id);setActive('Görev Yöneticisi');}}>Görev yöneticisinde aç</button>
             </div>:null;})()}
           </section>
+          <section className="minecraft-fabric-panel">
+            <div className="minecraft-panel-title"><div><Package size={16}/><b>Resource Pack / Texture Studio</b></div><small>MINECRAFT 26.3 · FORMAT 97.1</small></div>
+            <div className="minecraft-fabric-grid">
+              <div className="minecraft-fabric-form">
+                <label>Paket adı<input value={minecraftResourcePackName} onChange={e=>setMinecraftResourcePackName(e.target.value)} maxLength={80} placeholder="Paiy Macera Kaynak Paketi"/></label>
+                <label>Namespace<input value={minecraftResourceNamespace} onChange={e=>setMinecraftResourceNamespace(e.target.value.toLowerCase().replace(/[^a-z0-9_.-]/g,''))} maxLength={64} placeholder="paiy_adventure"/></label>
+                <label>Açıklama<input value={minecraftResourceDescription} onChange={e=>setMinecraftResourceDescription(e.target.value)} maxLength={256}/></label>
+                <div className="minecraft-fabric-actions">
+                  <button className="secondary-button" disabled={minecraftBusy||!minecraftProjectId} onClick={createMinecraftResourcePack}><Plus size={13}/> Resource Pack oluştur</button>
+                  <button className="primary-button" disabled={minecraftBusy||!minecraftResourcePackRoot} onClick={validateMinecraftResourcePack}><FileCheck size={13}/> Doğrula</button>
+                  <button className="secondary-button" disabled={minecraftBusy||!minecraftResourcePackRoot} onClick={downloadMinecraftResourcePack}><Download size={13}/> ZIP indir</button>
+                </div>
+                <small className="minecraft-hint">97.1 formatı, item modeli, dil dosyası ve 16×16 PNG texture kontrol edilir; ZIP kökünde doğrudan pack.mcmeta bulunur.</small>
+              </div>
+              <div className="minecraft-fabric-files">
+                {minecraftResourcePackRoot?<><div className="minecraft-pack-root"><small>AKTİF RESOURCE PACK</small><b>{minecraftResourcePackRoot}</b></div>
+                  <div className="minecraft-resource-assets"><span>pack.mcmeta</span><span>items/paiy_sword.json</span><span>models/item/paiy_sword.json</span><span>textures/item/paiy_sword.png</span><span>lang/en_us.json</span></div>
+                </>:<div className="minecraft-empty"><Package size={23}/><b>Henüz Resource Pack yok</b><small>Başlangıç paketi Paiy kılıcının görünümünü, item modelini ve İngilizce adını taşır.</small></div>}
+              </div>
+            </div>
+            {minecraftResourcePackTaskId&&(()=>{const task=cloudTasks.find(item=>item.id===minecraftResourcePackTaskId);return task?<div className="minecraft-fabric-result">
+              <div><b>Son Resource Pack doğrulaması</b><span className={'minecraft-task-state '+task.status}>{task.status==='queued'?'Sırada':task.status==='running'?'Çalışıyor':task.status==='completed'?'Geçerli':task.status==='failed'?'Hatalı':task.status}</span></div>
+              {task.result&&<p>{task.result.valid===true?'Resource Pack yapısı geçerli.':'Doğrulama tamamlandı; sonuçları incele.'} Denetlenen dosya: {String(task.result.checkedFiles??'—')}</p>}
+              {Array.isArray(task.result?.errors)&&task.result.errors.length>0&&<pre>{(task.result.errors as string[]).join('\\n')}</pre>}
+              <button className="secondary-button" onClick={()=>{setSelectedTaskId(task.id);setActive('Görev Yöneticisi');}}>Görev yöneticisinde aç</button>
+            </div>:null;})()}
+          </section>
           {minecraftTaskId&&(()=>{const task=cloudTasks.find(item=>item.id===minecraftTaskId);return task?<div className="minecraft-validation-card"><div><b>Son doğrulama görevi</b><span className={'minecraft-task-state '+task.status}>{task.status==='queued'?'Sırada':task.status==='running'?'Çalışıyor':task.status==='completed'?'Başarılı':task.status==='failed'?'Hatalı':task.status}</span></div>{task.result&&<><p>{task.result.valid===true?'Datapack yapısı geçerli.':'Doğrulama tamamlandı; sonuçları incele.'} Denetlenen dosya: {String(task.result.checkedFiles??'—')}</p>{Array.isArray(task.result.errors)&&task.result.errors.length>0&&<pre>{(task.result.errors as string[]).join('\n')}</pre>}{Array.isArray(task.result.warnings)&&task.result.warnings.length>0&&<small>Uyarılar: {(task.result.warnings as string[]).join(' · ')}</small>}</>}<button className="secondary-button" onClick={()=>{setSelectedTaskId(task.id);setActive('Görev Yöneticisi');}}>Görev loglarını aç</button></div>:null;})()}
           <div className="minecraft-capability-note">
             <div><ShieldCheck size={17}/><b>Şu an çalışan kapsam</b></div>
-            <p>Datapack dosya ağacı, pack.mcmeta, JSON ve fonksiyon etiketi kontrolleri, sürümlü kayıt, ZIP dışa aktarma ve kalıcı doğrulama görevi çalışır.</p>
-            <div className="minecraft-capability-grid"><span>Sonraki: Resource Pack / texture</span><span>Sonraki: Fabric / NeoForge mod derleme</span><span>Sonraki: Harita / schematic editörü</span><span>Sonraki: İzole Minecraft server + gerçek istemci testi</span></div>
+            <p>Datapack ve Resource Pack dosya ağaçları, JSON/PNG metadata kontrolleri, sürümlü kayıt, ZIP dışa aktarma ve kalıcı doğrulama görevleri; ayrıca Fabric JAR derlemesi çalışır.</p>
+            <div className="minecraft-capability-grid"><span>Çalışıyor: Datapack + Resource Pack ZIP</span><span>Çalışıyor: Fabric mod JAR derleme</span><span>Sonraki: NeoForge / Paper plugin</span><span>Sonraki: Harita / schematic editörü + gerçek oyun testi</span></div>
             <small>Bu doğrulama gerçek Minecraft istemcisini açmaz. Oyunda yükleme, oynama, boss/eşya davranışı ve performans testi için ayrı sunucu/istemci worker bağlantısı gereklidir.</small>
           </div>
         </section>}
