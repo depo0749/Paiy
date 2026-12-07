@@ -78,7 +78,7 @@ The datapack validation is static. It does not prove that every command is compa
 
 ## Minecraft Studio: layered map plans and real-world verification
 
-- POST /api/projects/:id/minecraft/map accepts a map name/namespace, Minecraft target version/pack format, a palette map (single uppercase/digit symbols to minecraft: block IDs), and newline-separated grid layers. A blank line separates height layers; all layers must share the same width/depth. Maximum size is 32×32 cells, eight layers and 12 palette entries. A dot (.) leaves a world cell unchanged.
+- POST /api/projects/:id/minecraft/map accepts a map name/namespace, Minecraft target version/pack format, a palette map (single uppercase/digit symbols to minecraft: block IDs), and newline-separated grid layers. A blank line separates height layers; all layers must share the same width/depth. Maximum size is 32×32 cells, eight layers and 12 palette entries. A dot (.) leaves a world cell unchanged. The Game Studio UI also provides an isometric voxel preview; clicking a cell and choosing its layer/block edits the same grid data before datapack generation.
 - The generator stores pack.mcmeta, the map manifest, README and bounded fill ... replace build/clear functions as normal versioned project files. Build commands are run relative to the test player's position, offset +X/+Z; the first layer occupies the block under the player's feet and subsequent layers rise vertically.
 - POST /api/tasks with kind=minecraft and payload { operation: validate_map, packRoot: datapacks/paiy_map_map_datapack } queues static validation of the manifest and every build/clear command.
 - GET /api/projects/:id/minecraft/map/export?packRoot=<encoded path> returns a datapack ZIP only after static validation.

@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import AuthGate from './AuthGate';
+import MinecraftVoxelPreview from './MinecraftVoxelPreview';
 const CodeEditor = lazy(() => import('./CodeEditor'));
 const LivePreview = lazy(() => import('./LivePreview'));
 const TerminalPanel = lazy(() => import('./TerminalPanel'));
@@ -22,6 +23,10 @@ const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 type UnityPrimitive='Cube'|'Sphere'|'Capsule'|'Cylinder'|'Plane'|'Light'|'Camera';
 type UnityVector3={x:number;y:number;z:number};
 type UnitySceneObject={id:string;name:string;primitive:UnityPrimitive;position:UnityVector3;rotation:UnityVector3;scale:UnityVector3;color:string};
+function parseMinecraftMapLayers(value:string):string[][]{
+  const source=value.trim();
+  return source?source.split(/\r?\n\s*\r?\n/).map(section=>section.split(/\r?\n/).map(row=>row.trim())):[];
+}
 function projectUnityPoint(x:number,y:number,z:number,angle:number){
   const radians=angle*Math.PI/180;
   const rx=x*Math.cos(radians)-z*Math.sin(radians);
@@ -173,6 +178,9 @@ function Dashboard() {
   const [minecraftMapManifest,setMinecraftMapManifest]=useState<{width:number;depth:number;layerCount:number;functionId:string;probe:{x:number;y:number;z:number;block:string};buildCommands:number;clearCommands:number}|null>(null);
   const [minecraftMapTaskId,setMinecraftMapTaskId]=useState('');
   const [minecraftMapTestTaskId,setMinecraftMapTestTaskId]=useState('');
+  const [minecraftMapSelectedLayer,setMinecraftMapSelectedLayer]=useState(0);
+  const [minecraftMapSelectedSymbol,setMinecraftMapSelectedSymbol]=useState('S');
+  const [minecraftMapSelectedCell,setMinecraftMapSelectedCell]=useState<{x:number;z:number}|null>(null);
   const [minecraftFabricName,setMinecraftFabricName]=useState('Paiy Macera Modu');
   const [minecraftFabricModId,setMinecraftFabricModId]=useState('paiy_adventure');
   const [minecraftFabricDescription,setMinecraftFabricDescription]=useState('Paiy ile oluşturulan Minecraft Java Fabric modu');
@@ -416,6 +424,26 @@ function Dashboard() {
       setSelectedTaskId(task.id);setCloudTasks(items=>items.map(item=>item.id===task.id?{...item,status:'queued',error:undefined,finishedAt:null}:item));
       setNotice('Görev yeniden kuyruğa alındı. AI görevlerinde kaydedilmiş checkpoint adımları kullanılacak.');
     }catch(e){setNotice(e instanceof Error?e.message:'Görev yeniden başlatılamadı.');}
+  };
+  const minecraftVoxelPalette=useMemo(()=>{try{const parsed=JSON.parse(minecraftMapPalette);return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed as Record<string,string>:{};}catch{return {}; }},[minecraftMapPalette]);
+  const minecraftVoxelLayers=useMemo(()=>parseMinecraftMapLayers(minecraftMapLayers),[minecraftMapLayers]);
+  const minecraftVoxelSymbols=Object.keys(minecraftVoxelPalette).filter(key=>/^[A-Z0-9]$/.test(key)&&/^minecraft:[a-z0-9_]{1,64}$/.test(minecraftVoxelPalette[key]));
+  const minecraftVoxelSelectedSymbol=minecraftVoxelSymbols.includes(minecraftMapSelectedSymbol)?minecraftMapSelectedSymbol:(minecraftVoxelSymbols[0]||'');
+  const minecraftVoxelLayerCount=minecraftVoxelLayers.length;
+  const minecraftVoxelSafeLayer=Math.max(0,Math.min(minecraftMapSelectedLayer,Math.max(0,minecraftVoxelLayerCount-1)));
+  const editMinecraftMapCell=(symbol:string)=>{
+    if(!minecraftMapSelectedCell){setNotice('Önce izometrik önizlemede düzenlenecek hücreyi seç.');return;}
+    if(symbol!=='.'&&!minecraftVoxelPalette[symbol]){setNotice('Seçilen blok sembolü palet içinde bulunamadı.');return;}
+    const layers=parseMinecraftMapLayers(minecraftMapLayers);
+    const layer=layers[minecraftVoxelSafeLayer];
+    const {x,z}=minecraftMapSelectedCell;
+    if(!layer||z<0||z>=layer.length||x<0||x>=layer[z].length){setNotice('Seçilen koordinat mevcut harita boyutlarının dışında.');return;}
+    const rows=layer.map(row=>row.split(''));
+    rows[z][x]=symbol;
+    layers[minecraftVoxelSafeLayer]=rows.map(row=>row.join(''));
+    setMinecraftMapLayers(layers.map(rows=>rows.join('\n')).join('\n\n'));
+    setMinecraftMapRoot('');setMinecraftMapFiles([]);setMinecraftMapManifest(null);setMinecraftMapTaskId('');setMinecraftMapTestTaskId('');
+    setNotice(symbol==='.'?'Plan hücresi boşaltıldı. Mevcut dünyadaki bloklar değiştirilmez.':'Harita hücresi '+symbol+' bloğuyla güncellendi. Yeniden datapack üretip doğrula.');
   };
   const selectedUnityObject=unityObjects.find(object=>object.id===unitySelectedObjectId)||null;
   const updateUnityObject=(id:string,patch:Partial<UnitySceneObject>)=>{
@@ -1074,8 +1102,8 @@ function Dashboard() {
                 <label>Harita adı<input value={minecraftMapName} onChange={e=>setMinecraftMapName(e.target.value)} maxLength={80}/></label>
                 <label>Namespace<input value={minecraftMapNamespace} onChange={e=>setMinecraftMapNamespace(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g,''))} maxLength={48}/></label>
                 <label>Açıklama<input value={minecraftMapDescription} onChange={e=>setMinecraftMapDescription(e.target.value)} maxLength={256}/></label>
-                <label>Blok paleti (JSON)<textarea className="minecraft-map-textarea minecraft-map-palette" value={minecraftMapPalette} onChange={e=>setMinecraftMapPalette(e.target.value)} spellCheck={false}/><small>S=stone, G=grass_block, W=oak_planks. Yalnızca minecraft: blok kimlikleri.</small></label>
-                <label>Harita katmanları<textarea className="minecraft-map-textarea" value={minecraftMapLayers} onChange={e=>setMinecraftMapLayers(e.target.value)} spellCheck={false}/><small>Satır genişlikleri eşit olmalı. Boş satır yeni yükseklik katmanı açar. . boş hücredir; blokları değiştirmez. İlk katman zemin, diğerleri yukarı doğru eklenir.</small></label>
+                <label>Blok paleti (JSON)<textarea className="minecraft-map-textarea minecraft-map-palette" value={minecraftMapPalette} onChange={e=>{setMinecraftMapPalette(e.target.value);setMinecraftMapRoot('');setMinecraftMapFiles([]);setMinecraftMapManifest(null);setMinecraftMapTaskId('');setMinecraftMapTestTaskId('');}} spellCheck={false}/><small>S=stone, G=grass_block, W=oak_planks. Yalnızca minecraft: blok kimlikleri.</small></label>
+                <label>Harita katmanları<textarea className="minecraft-map-textarea" value={minecraftMapLayers} onChange={e=>{setMinecraftMapLayers(e.target.value);setMinecraftMapRoot('');setMinecraftMapFiles([]);setMinecraftMapManifest(null);setMinecraftMapTaskId('');setMinecraftMapTestTaskId('');}} spellCheck={false}/><small>Satır genişlikleri eşit olmalı. Boş satır yeni yükseklik katmanı açar. . hücresi dünyadaki mevcut bloğu değiştirmez.</small></label>
                 <div className="minecraft-fabric-actions">
                   <button className="secondary-button" disabled={minecraftBusy||!minecraftProjectId} onClick={createMinecraftMapProject}><Plus size={13}/> Harita planı üret</button>
                   <button className="primary-button" disabled={minecraftBusy||!minecraftMapRoot} onClick={validateMinecraftMapProject}><FileCheck size={13}/> Planı doğrula</button>
@@ -1083,6 +1111,18 @@ function Dashboard() {
                 </div>
               </div>
               <div className="minecraft-fabric-files">
+                <div className="minecraft-voxel-editor">
+                  <div className="minecraft-voxel-heading"><b>İzometrik 3D dünya önizlemesi</b><small>{minecraftVoxelLayers[0]?.[0]?.length||0} × {minecraftVoxelLayers[0]?.length||0} · {minecraftVoxelLayerCount} KATMAN</small></div>
+                  <MinecraftVoxelPreview layersText={minecraftMapLayers} palette={minecraftVoxelPalette} selectedLayer={minecraftVoxelSafeLayer} selectedCell={minecraftMapSelectedCell} onCellSelect={setMinecraftMapSelectedCell}/>
+                  <div className="minecraft-voxel-controls">
+                    <label>Yükseklik katmanı<select value={minecraftVoxelSafeLayer} onChange={e=>setMinecraftMapSelectedLayer(Number(e.target.value))}>{minecraftVoxelLayers.map((_,index)=><option key={index} value={index}>Katman {index+1}{index===0?' · zemin':''}</option>)}</select></label>
+                    <label>Blok türü<select value={minecraftVoxelSelectedSymbol} onChange={e=>setMinecraftMapSelectedSymbol(e.target.value)}>{minecraftVoxelSymbols.map(symbol=><option key={symbol} value={symbol}>{symbol} · {minecraftVoxelPalette[symbol].replace('minecraft:','')}</option>)}</select></label>
+                    <span className="minecraft-voxel-coordinate">Seçili hücre: {minecraftMapSelectedCell?'X '+minecraftMapSelectedCell.x+' / Z '+minecraftMapSelectedCell.z:'—'}</span>
+                    <button className="secondary-button" disabled={!minecraftMapSelectedCell||!minecraftVoxelSelectedSymbol} onClick={()=>editMinecraftMapCell(minecraftVoxelSelectedSymbol)}>Bloğu yerleştir</button>
+                    <button className="secondary-button" disabled={!minecraftMapSelectedCell} onClick={()=>editMinecraftMapCell('.')}>Plan hücresini sil</button>
+                  </div>
+                  <small className="minecraft-hint">Bir hücreye tıklayıp katman ve blok seçerek düzenle. . boş hücredir; oyun dünyasındaki mevcut blokları silmez. 32×32 × 8 sınırı korunur.</small>
+                </div>
                 {minecraftMapRoot?<><div className="minecraft-pack-root"><small>AKTİF HARİTA DATAPACK</small><b>{minecraftMapRoot}</b></div>
                   {minecraftMapManifest&&<div className="minecraft-map-stats">
                     <span><b>{minecraftMapManifest.width}×{minecraftMapManifest.depth}</b><small>GENİŞLİK × DERİNLİK</small></span>
