@@ -4,7 +4,7 @@ import CodeEditor from './CodeEditor';
 import {
   Activity, Bot, Boxes, Bug, ChevronDown, CircleHelp, Code2, Command, History,
   Cpu, FolderGit2, Gamepad2, Github, Layers3, Menu, Plus, Search,
-  Settings2, ShieldCheck, Sparkles, Terminal, Workflow, X, Zap, RotateCcw, Trash2,
+  Settings2, ShieldCheck, Sparkles, Terminal, Workflow, X, Zap, RotateCcw, Trash2, Download, FileCheck, Package,
 } from 'lucide-react';
 
 type Project = {id:string;name:string;description:string;repositoryUrl?:string;githubAccountId?:string|null;githubOwner?:string|null;githubRepo?:string|null;githubBranch?:string|null;githubCommitSha?:string|null;createdAt:string};
@@ -63,6 +63,16 @@ function Dashboard() {
   const [taskLogs,setTaskLogs]=useState<Record<string,{id:string;level:string;message:string;createdAt:string}[]>>({});
   const [taskFilter,setTaskFilter]=useState<'all'|'active'|'failed'|'completed'>('all');
   const [selectedTaskId,setSelectedTaskId]=useState('');
+  const [minecraftProjectId,setMinecraftProjectId]=useState('');
+  const [minecraftPackName,setMinecraftPackName]=useState('Paiy Macera Paketi');
+  const [minecraftNamespace,setMinecraftNamespace]=useState('paiy_adventure');
+  const [minecraftDescription,setMinecraftDescription]=useState('Paiy ile oluşturulan Minecraft Java veri paketi');
+  const [minecraftTargetVersion,setMinecraftTargetVersion]=useState('26.3');
+  const [minecraftDataPackFormat,setMinecraftDataPackFormat]=useState('121.0');
+  const [minecraftPackRoot,setMinecraftPackRoot]=useState('');
+  const [minecraftFiles,setMinecraftFiles]=useState<string[]>([]);
+  const [minecraftBusy,setMinecraftBusy]=useState(false);
+  const [minecraftTaskId,setMinecraftTaskId]=useState('');
   const [queueBusy,setQueueBusy]=useState(false);
   const [ideProjectId,setIdeProjectId]=useState('');
   const [ideRuntime,setIdeRuntime]=useState<'node'|'python'>('node');
@@ -89,6 +99,22 @@ function Dashboard() {
 
   useEffect(()=>{let alive=true;const load=()=>fetch(API+'/api/tasks',{credentials:'include'}).then(r=>r.ok?r.json():{tasks:[]}).then(d=>{if(alive)setCloudTasks(d.tasks||[]);}).catch(()=>{});load();const timer=window.setInterval(load,5000);return()=>{alive=false;window.clearInterval(timer);};},[]);
   useEffect(()=>{if(!ideProjectId&&projects.length)setIdeProjectId(projects[0].id);},[projects,ideProjectId]);
+  useEffect(()=>{if(!minecraftProjectId&&projects.length)setMinecraftProjectId(projects[0].id);},[projects,minecraftProjectId]);
+  useEffect(()=>{
+    if(active!=='Minecraft Studio'||!minecraftProjectId)return;
+    let alive=true;
+    fetch(API+'/api/projects/'+minecraftProjectId+'/files',{credentials:'include'})
+      .then(async r=>{if(!r.ok)throw new Error('Minecraft proje dosyaları alınamadı.');return r.json();})
+      .then(d=>{
+        if(!alive)return;
+        const all=(d.files||[]) as {path:string;content:string}[];
+        const roots=all.filter(file=>/^datapacks\\/[^/]+\\/pack\\.mcmeta$/.test(file.path)).map(file=>file.path.slice(0,-'/pack.mcmeta'.length));
+        setMinecraftFiles(all.filter(file=>!minecraftPackRoot||file.path.startsWith(minecraftPackRoot+'/')).map(file=>file.path));
+        if(!minecraftPackRoot||!roots.includes(minecraftPackRoot))setMinecraftPackRoot(roots[0]||'');
+      })
+      .catch(e=>{if(alive)setNotice(e instanceof Error?e.message:'Minecraft dosyaları yüklenemedi.');});
+    return()=>{alive=false;};
+  },[active,minecraftProjectId]);
   useEffect(()=>{if(!ideProjectId)return;let alive=true;fetch(API+'/api/projects/'+ideProjectId+'/files',{credentials:'include'}).then(r=>r.ok?r.json():{files:[]}).then(d=>{if(!alive)return;const files=d.files||[];setIdeFiles(files.map((x:{path:string})=>x.path));const current=files.find((x:{path:string})=>x.path===idePath);if(current)setIdeCode(current.content);else setIdeCode(ideRuntime==='node'?'console.log("Merhaba Paiy!");\n':'print("Merhaba Paiy!")\n');}).catch(()=>{});return()=>{alive=false;};},[ideProjectId,idePath,ideRuntime]);
   useEffect(()=>{if(!ideProjectId||!idePath)return;let alive=true;fetch(API+'/api/projects/'+ideProjectId+'/file-versions?path='+encodeURIComponent(idePath),{credentials:'include'}).then(r=>r.ok?r.json():{versions:[]}).then(d=>{if(alive)setIdeVersions(d.versions||[]);}).catch(()=>{});return()=>{alive=false;};},[ideProjectId,idePath]);
   useEffect(()=>{if(!ideTaskId)return;const task=cloudTasks.find(t=>t.id===ideTaskId);if(!task||!task.result)return;const result=task.result;setIdeOutput('Durum: '+task.status+' | Çıkış kodu: '+String(result.exitCode??'-')+' | Süre: '+String(result.durationMs??'-')+' ms\n'+(result.stdout||'')+(result.stderr?'\n'+result.stderr:''));},[cloudTasks,ideTaskId]);
@@ -238,6 +264,68 @@ function Dashboard() {
       setSelectedTaskId(task.id);setCloudTasks(items=>items.map(item=>item.id===task.id?{...item,status:'queued',error:undefined,finishedAt:null}:item));
       setNotice('Görev yeniden kuyruğa alındı. AI görevlerinde kaydedilmiş checkpoint adımları kullanılacak.');
     }catch(e){setNotice(e instanceof Error?e.message:'Görev yeniden başlatılamadı.');}
+  };
+  const createMinecraftDatapack=async()=>{
+    if(minecraftBusy)return;
+    if(!minecraftProjectId){setNotice('Önce Minecraft için bir proje seç.');return;}
+    setMinecraftBusy(true);
+    try{
+      const r=await fetch(API+'/api/projects/'+minecraftProjectId+'/minecraft/datapack',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        name:minecraftPackName,namespace:minecraftNamespace,description:minecraftDescription,
+        targetVersion:minecraftTargetVersion,dataPackFormat:minecraftDataPackFormat
+      })});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.message||d.error||'Datapack oluşturulamadı.');
+      setMinecraftPackRoot(d.packRoot);
+      setMinecraftFiles(d.files||[]);
+      setNotice('Datapack iskeleti proje dosyalarına kaydedildi. '+(d.files||[]).length+' dosya oluşturuldu.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Datapack oluşturulamadı.');}
+    finally{setMinecraftBusy(false);}
+  };
+  const validateMinecraftDatapack=async()=>{
+    if(minecraftBusy)return;
+    if(!minecraftProjectId||!minecraftPackRoot){setNotice('Önce bir datapack oluştur veya mevcut datapack klasörünü seç.');return;}
+    setMinecraftBusy(true);
+    try{
+      const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        projectId:minecraftProjectId,kind:'minecraft',payload:{operation:'validate_datapack',packRoot:minecraftPackRoot}
+      })});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.message||d.error||'Minecraft doğrulama görevi başlatılamadı.');
+      const project=projects.find(item=>item.id===minecraftProjectId);
+      setMinecraftTaskId(d.task.id);
+      setSelectedTaskId(d.task.id);
+      setCloudTasks(tasks=>[{id:d.task.id,projectId:minecraftProjectId,projectName:project?.name||'Proje',kind:'minecraft',status:'queued',createdAt:new Date().toISOString()},...tasks]);
+      setNotice('Minecraft datapack doğrulaması bulut kuyruğuna alındı. Görev bilgisayarın kapansa da worker üzerinde yürütülür.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Minecraft doğrulaması başlatılamadı.');}
+    finally{setMinecraftBusy(false);}
+  };
+  const downloadMinecraftDatapack=async()=>{
+    if(!minecraftProjectId||!minecraftPackRoot){setNotice('Önce indirilecek bir datapack oluştur.');return;}
+    setMinecraftBusy(true);
+    try{
+      const url=API+'/api/projects/'+minecraftProjectId+'/minecraft/datapack/export?packRoot='+encodeURIComponent(minecraftPackRoot);
+      const r=await fetch(url,{credentials:'include'});
+      if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.message||d.error||'ZIP hazırlanamadı. Önce doğrulamayı çalıştır.');}
+      const blob=await r.blob();
+      const objectUrl=URL.createObjectURL(blob);
+      const anchor=document.createElement('a');
+      anchor.href=objectUrl;anchor.download=minecraftPackRoot.split('/').pop()+'.zip';
+      document.body.appendChild(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(objectUrl);
+      setNotice('Minecraft datapack ZIP dosyası hazırlandı.');
+    }catch(e){setNotice(e instanceof Error?e.message:'ZIP indirilemedi.');}
+    finally{setMinecraftBusy(false);}
+  };
+  const openMinecraftFile=async(path:string)=>{
+    if(!minecraftProjectId)return;
+    try{
+      const r=await fetch(API+'/api/projects/'+minecraftProjectId+'/files',{credentials:'include'});
+      const d=await r.json();if(!r.ok)throw new Error(d.error||'Proje dosyaları alınamadı.');
+      const files=(d.files||[]) as {path:string;content:string}[];
+      const selected=files.find(file=>file.path===path);
+      if(!selected)throw new Error('Dosya bulunamadı.');
+      setIdeProjectId(minecraftProjectId);setIdeFiles(files.map(file=>file.path));setIdePath(path);setIdeCode(selected.content);setActive('IDE Studio');
+    }catch(e){setNotice(e instanceof Error?e.message:'Dosya IDE alanında açılamadı.');}
   };
   const loadTaskLogs=async(taskId:string)=>{
     try{
@@ -435,11 +523,51 @@ function Dashboard() {
           <div className="studio-placeholder-grid"><div><b>Ortak platform şu anda hazır</b><small>Hesap, proje dosyaları, dosya sürümleri, AI bağlantıları ve kalıcı görev kuyruğu</small></div><div><b>Bağlanması gereken motor bileşenleri</b><small>Unity proje adaptörü, sahne/Inspector modeli, asset import-export, Play Mode ve uzaktan GPU worker</small></div></div>
           <button className="secondary-button" onClick={()=>setActive('IDE Studio')}>Mevcut IDE Studio'yu aç <span>↗</span></button>
         </section>}
-        {active==='Minecraft Studio'&&<section className="studio-placeholder">
-          <div className="studio-placeholder-header"><span className="studio-placeholder-icon"><Layers3 size={21}/></span><div><b>Minecraft runtime ve test sunucusu henüz bağlı değil</b><small>Minecraft Studio · Fabric / NeoForge / plugin / datapack</small></div><span className="executor-state">HAZIR DEĞİL</span></div>
-          <p>Şu anda mod derleyen, Minecraft sunucusu açan veya oyun içinde test bölgesi oluşturan bir executor yok. Minecraft görevleri bu yüzden yürütülmez ve başarı olarak işaretlenmez.</p>
-          <div className="studio-placeholder-grid"><div><b>Ortak platform şu anda hazır</b><small>Proje deposu, kaynak dosyaları, AI ekip/paralel görevleri, görev logları ve kalıcı worker kuyruğu</small></div><div><b>Bağlanması gereken motor bileşenleri</b><small>Java toolchain, Fabric/NeoForge, Paper/Spigot, datapack/resource-pack paketleyici ve izole test dünyası</small></div></div>
-          <button className="secondary-button" onClick={()=>setActive('GitHub Depoları')}>Minecraft proje deposu bağla <span>↗</span></button>
+        {active==='Minecraft Studio'&&<section className="minecraft-workspace">
+          <div className="minecraft-heading">
+            <div><b><Layers3 size={18}/> Minecraft Studio</b><p>Minecraft Java veri paketi oluştur, dosyalarını düzenle, doğrula ve ZIP olarak dışa aktar.</p></div>
+            <span className="minecraft-status"><span/> DATAPACK WORKBENCH</span>
+          </div>
+          <div className="minecraft-project-bar">
+            <label>Proje
+              <select value={minecraftProjectId} onChange={e=>{setMinecraftProjectId(e.target.value);setMinecraftPackRoot('');setMinecraftFiles([]);setMinecraftTaskId('');}}>
+                <option value="">Proje seç</option>{projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}
+              </select>
+            </label>
+            <div><small>Varsayılan hedef</small><b>Minecraft Java Edition · {minecraftTargetVersion}</b></div>
+            <button className="secondary-button" disabled={!minecraftProjectId} onClick={()=>{setChatProjectId(minecraftProjectId);setPrompt('Bu projedeki Minecraft Java datapack için görev sistemi, özel eşya tarifleri ve boss mekanikleri tasarla. Dosya yollarını ve sürüm uyumunu belirterek adım adım üret.');setNotice('AI komuta merkezi Minecraft projesine bağlandı. Sağ panelden görevi gönderebilirsin.');}}><Sparkles size={13}/> AI sohbetini bu projeye bağla</button>
+          </div>
+          <div className="minecraft-columns">
+            <div className="minecraft-form-panel">
+              <div className="minecraft-panel-title"><div><Package size={16}/><b>Yeni veri paketi</b></div><small>Java Edition</small></div>
+              <label>Paket adı<input value={minecraftPackName} onChange={e=>setMinecraftPackName(e.target.value)} maxLength={80} placeholder="Örn. Kayıp Krallık"/></label>
+              <label>Namespace<input value={minecraftNamespace} onChange={e=>setMinecraftNamespace(e.target.value.toLowerCase().replace(/[^a-z0-9_.-]/g,''))} maxLength={64} placeholder="paiy_adventure"/></label>
+              <label>Açıklama<input value={minecraftDescription} onChange={e=>setMinecraftDescription(e.target.value)} maxLength={256}/></label>
+              <div className="minecraft-form-row">
+                <label>Minecraft sürümü<input value={minecraftTargetVersion} onChange={e=>setMinecraftTargetVersion(e.target.value)} maxLength={32}/></label>
+                <label>Data pack format<input value={minecraftDataPackFormat} onChange={e=>setMinecraftDataPackFormat(e.target.value)} placeholder="121.0"/></label>
+              </div>
+              <button className="primary-button minecraft-create-button" disabled={minecraftBusy||!minecraftProjectId} onClick={createMinecraftDatapack}><Plus size={14}/>{minecraftBusy?'İşleniyor…':'Datapack iskeletini oluştur'}</button>
+              <small className="minecraft-hint">Varsayılan 26.3 / 121.0. Başka Minecraft sürümleri için hedef sürüm ve formatı birlikte değiştir.</small>
+            </div>
+            <div className="minecraft-pack-panel">
+              <div className="minecraft-panel-title"><div><FileCheck size={16}/><b>Proje datapack dosyaları</b></div><small>{minecraftFiles.length} DOSYA</small></div>
+              {minecraftPackRoot?<><div className="minecraft-pack-root"><small>AKTİF PAKET KLASÖRÜ</small><b>{minecraftPackRoot}</b></div>
+                <div className="minecraft-file-list">{minecraftFiles.map(path=><div className="minecraft-file-row" key={path}><span>{path.slice((minecraftPackRoot+'/').length)}</span><button className="secondary-button" onClick={()=>openMinecraftFile(path)}>IDE'de aç</button></div>)}</div>
+                <div className="minecraft-actions">
+                  <button className="secondary-button" disabled={minecraftBusy} onClick={validateMinecraftDatapack}><FileCheck size={13}/> Datapack doğrula</button>
+                  <button className="primary-button" disabled={minecraftBusy} onClick={downloadMinecraftDatapack}><Download size={13}/> ZIP indir</button>
+                </div>
+              </>:<div className="minecraft-empty"><Package size={23}/><b>Henüz datapack yok</b><small>Soldaki formdan bir veri paketi oluştur. Dosyalar proje deposuna sürüm geçmişiyle kaydedilir.</small></div>}
+            </div>
+          </div>
+          {minecraftTaskId&&(()=>{const task=cloudTasks.find(item=>item.id===minecraftTaskId);return task?<div className="minecraft-validation-card"><div><b>Son doğrulama görevi</b><span className={'minecraft-task-state '+task.status}>{task.status==='queued'?'Sırada':task.status==='running'?'Çalışıyor':task.status==='completed'?'Başarılı':task.status==='failed'?'Hatalı':task.status}</span></div>{task.result&&<><p>{task.result.valid===true?'Datapack yapısı geçerli.':'Doğrulama tamamlandı; sonuçları incele.'} Denetlenen dosya: {String(task.result.checkedFiles??'—')}</p>{Array.isArray(task.result.errors)&&task.result.errors.length>0&&<pre>{(task.result.errors as string[]).join('\n')}</pre>}{Array.isArray(task.result.warnings)&&task.result.warnings.length>0&&<small>Uyarılar: {(task.result.warnings as string[]).join(' · ')}</small>}</>}<button className="secondary-button" onClick={()=>{setSelectedTaskId(task.id);setActive('Görev Yöneticisi');}}>Görev loglarını aç</button></div>:null;})()}
+          <div className="minecraft-capability-note">
+            <div><ShieldCheck size={17}/><b>Şu an çalışan kapsam</b></div>
+            <p>Datapack dosya ağacı, pack.mcmeta, JSON ve fonksiyon etiketi kontrolleri, sürümlü kayıt, ZIP dışa aktarma ve kalıcı doğrulama görevi çalışır.</p>
+            <div className="minecraft-capability-grid"><span>Sonraki: Resource Pack / texture</span><span>Sonraki: Fabric / NeoForge mod derleme</span><span>Sonraki: Harita / schematic editörü</span><span>Sonraki: İzole Minecraft server + gerçek istemci testi</span></div>
+            <small>Bu doğrulama gerçek Minecraft istemcisini açmaz. Oyunda yükleme, oynama, boss/eşya davranışı ve performans testi için ayrı sunucu/istemci worker bağlantısı gereklidir.</small>
+          </div>
         </section>}
         {active==='Game Studio'&&<section className="studio-placeholder">
           <div className="studio-placeholder-header"><span className="studio-placeholder-icon"><Gamepad2 size={21}/></span><div><b>Oyun motoru ve Play/Test önizlemesi henüz bağlı değil</b><small>Game Studio · 2D / 3D game creation</small></div><span className="executor-state">HAZIR DEĞİL</span></div>
