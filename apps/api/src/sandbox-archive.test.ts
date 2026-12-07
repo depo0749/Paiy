@@ -41,3 +41,10 @@ test('ends the tar stream with two zero blocks', () => {
   const archive = createTar([{ path: 'main.js', content: 'x' }]);
   assert.equal(archive.subarray(archive.length - 1024).every((byte) => byte === 0), true);
 });
+
+
+test('stores uploaded source files as read-only for the sandbox user', () => {
+  const archive = createTar([{ path: 'main.js', content: 'console.log("hello")' }]);
+  const mode = Number.parseInt(archive.toString('ascii', 100, 108).replace(/\0.*$/, ''), 8);
+  assert.equal(mode, 0o444);
+});

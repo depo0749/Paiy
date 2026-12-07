@@ -122,10 +122,10 @@ export async function executeSandbox(
   if (!Id) throw new Error('SANDBOX_CONTAINER_CREATE_FAILED');
 
   try {
-    // Upload project data to the disposable container layer first. The
-    // project itself is never executed from that layer: a root-owned setup
-    // exec copies it to the size-limited /tmp tmpfs and drops ownership to
-    // uid 65534 before untrusted code is launched.
+    // Upload project data to the disposable container layer first. Tar entries
+    // are mode 0444, so this source copy is immutable to uid 65534 even with
+    // CapDrop=ALL. A root-owned setup exec copies it to bounded /tmp tmpfs and
+    // makes only that private working copy writable before untrusted code runs.
     await request('/containers/' + Id + '/start', { method: 'POST' }, 10_000);
     await request('/containers/' + Id + '/archive?path=%2Fworkspace', {
       method: 'PUT',
@@ -146,7 +146,7 @@ export async function executeSandbox(
         AttachStdout: true,
         AttachStderr: true,
         Tty: true,
-        Cmd: ['sh', '-lc', 'mkdir -p /tmp/paiy-workspace && cp -R /workspace/. /tmp/paiy-workspace/ && chmod -R a+rwX /tmp/paiy-workspace && chmod -R a-w /workspace'],
+        Cmd: ['sh', '-lc', 'mkdir -p /tmp/paiy-workspace && cp -R /workspace/. /tmp/paiy-workspace/ && chmod -R a+rwX /tmp/paiy-workspace'],
       }),
     });
     const prepare = await prepareCreated.json() as { Id?: string };
