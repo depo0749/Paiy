@@ -146,11 +146,54 @@ function makeInitializer(metadata: FabricModMetadata): string {
     '',
     '    @Override',
     '    public void onInitialize() {',
+    '        PaiyItems.initialize();',
     '        LOGGER.info("{} initialized for Minecraft ' + FABRIC_PROFILE.minecraftVersion + '", MOD_ID);',
     '    }',
     '}',
     '',
   ].join('\n');
+}
+
+function makeItemRegistry(metadata: FabricModMetadata): string {
+  const packageName = metadata.entrypoint.slice(0, metadata.entrypoint.lastIndexOf('.'));
+  return [
+    'package ' + packageName + ';',
+    '',
+    'import java.util.function.Function;',
+    '',
+    'import net.minecraft.core.Registry;',
+    'import net.minecraft.core.registries.BuiltInRegistries;',
+    'import net.minecraft.core.registries.Registries;',
+    'import net.minecraft.resources.Identifier;',
+    'import net.minecraft.resources.ResourceKey;',
+    'import net.minecraft.world.item.CreativeModeTabs;',
+    'import net.minecraft.world.item.Item;',
+    'import net.minecraft.world.item.ToolMaterial;',
+    '',
+    'import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;',
+    '',
+    'public final class PaiyItems {',
+    '    private PaiyItems() {}',
+    '',
+    '    public static final Item PAIY_SWORD = register(',
+    '        "paiy_sword",',
+    '        Item::new,',
+    '        new Item.Properties().sword(ToolMaterial.DIAMOND, 3.0F, -2.4F)',
+    '    );',
+    '',
+    '    private static Item register(String path, Function<Item.Properties, Item> factory, Item.Properties properties) {',
+    '        ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(PaiyMod.MOD_ID, path));',
+    '        Item item = factory.apply(properties.setId(key));',
+    '        return Registry.register(BuiltInRegistries.ITEM, key, item);',
+    '    }',
+    '',
+    '    public static void initialize() {',
+    '        CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.COMBAT)',
+    '            .register(entries -> entries.accept(PAIY_SWORD));',
+    '    }',
+    '}',
+    '',
+  ].join('\\n');
 }
 
 export function createFabricModProject(options: FabricProjectOptions): {
@@ -174,6 +217,11 @@ export function createFabricModProject(options: FabricProjectOptions): {
     { path: modRoot + '/gradle.properties', content: makeGradleProperties(modId) },
     { path: modRoot + '/src/main/resources/fabric.mod.json', content: makeMetadata(metadata) },
     { path: modRoot + '/' + javaPath, content: makeInitializer(metadata) },
+    { path: modRoot + '/src/main/java/' + packageName.replace(/\\./g, '/') + '/PaiyItems.java', content: makeItemRegistry(metadata) },
+    { path: modRoot + '/src/main/resources/assets/' + modId + '/items/paiy_sword.json', content: JSON.stringify({ model: { type: 'minecraft:model', model: modId + ':item/paiy_sword' } }, null, 2) + '\\n' },
+    { path: modRoot + '/src/main/resources/assets/' + modId + '/models/item/paiy_sword.json', content: JSON.stringify({ parent: 'minecraft:item/handheld', textures: { layer0: modId + ':item/paiy_sword' } }, null, 2) + '\\n' },
+    { path: modRoot + '/src/main/resources/assets/' + modId + '/lang/en_us.json', content: JSON.stringify({ ['item.' + modId + '.paiy_sword']: 'Paiy Adventure Sword' }, null, 2) + '\\n' },
+    { path: modRoot + '/src/main/resources/assets/' + modId + '/textures/item/paiy_sword.png.b64', content: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAfElEQVR42mNgIBHoOsb/13WM/w/jM5GiuWf9nf/7Ni5gIAv0rL/z//Wn//971t/5P6qZ1ppvLTMjXzMDAwNDQ7D0/1vLzMjT7Kuv8J9sQ3z1Ff7PTDD6T5ZL0DWjh8n/WwW4DbJUlcWpmShDbi0z+2+pKkteoFEc6gwMDACDC34KL2BG9gAAAABJRU5ErkJggg==\\n' },
     { path: modRoot + '/README.md', content: [
       '# ' + name,
       '',
@@ -277,6 +325,13 @@ export function validateFabricModProject(files: FabricProjectFile[], modRoot: st
   }
   if (selected.length > 300 || totalBytes > 5 * 1024 * 1024) errors.push('FABRIC_MOD_PROJECT_QUOTA_EXCEEDED');
   if (javaFiles < 1) errors.push('FABRIC_MOD_JAVA_SOURCE_MISSING');
+  const requiredAssets = [
+    prefix + 'src/main/resources/assets/' + modId + '/items/paiy_sword.json',
+    prefix + 'src/main/resources/assets/' + modId + '/models/item/paiy_sword.json',
+    prefix + 'src/main/resources/assets/' + modId + '/lang/en_us.json',
+    prefix + 'src/main/resources/assets/' + modId + '/textures/item/paiy_sword.png.b64',
+  ];
+  for (const assetPath of requiredAssets) if (!byPath.has(assetPath)) errors.push('FABRIC_MOD_STARTER_SWORD_ASSET_MISSING:' + assetPath.slice(prefix.length));
   if (Array.isArray(mainEntrypoints) && typeof mainEntrypoints[0] === 'string') {
     const mainFile = prefix + 'src/main/java/' + mainEntrypoints[0].replace(/\./g, '/') + '.java';
     if (!byPath.has(mainFile)) errors.push('FABRIC_MOD_MAIN_SOURCE_MISSING');
@@ -294,7 +349,7 @@ export function validateFabricModProject(files: FabricProjectFile[], modRoot: st
 }
 
 export function prepareManagedFabricBuild(files: FabricProjectFile[], modRoot: string): {
-  metadata: FabricModMetadata; files: FabricProjectFile[];
+  metadata: FabricModMetadata; files: Array<{ path: string; content: string | Buffer }>;
 } {
   const report = validateFabricModProject(files, modRoot);
   if (!report.valid || !report.modId || !report.name || !report.description || !report.version || !report.entrypoint) {
@@ -305,7 +360,7 @@ export function prepareManagedFabricBuild(files: FabricProjectFile[], modRoot: s
     modId: report.modId, name: report.name, description: report.description,
     version: report.version, entrypoint: report.entrypoint, modRoot,
   };
-  const buildFiles: FabricProjectFile[] = [
+  const buildFiles: Array<{ path: string; content: string | Buffer }> = [
     { path: 'settings.gradle', content: makeSettingsGradle() },
     { path: 'build.gradle', content: makeBuildGradle(metadata.modId) },
     { path: 'gradle.properties', content: makeGradleProperties(metadata.modId, metadata.version) },
@@ -316,11 +371,29 @@ export function prepareManagedFabricBuild(files: FabricProjectFile[], modRoot: s
     const relative = file.path.slice(prefix.length);
     if (relative.startsWith('src/main/java/') && relative.endsWith('.java')) {
       buildFiles.push({ path: relative, content: file.content });
-    } else if (relative.startsWith('src/main/resources/') && relative !== 'src/main/resources/fabric.mod.json') {
+    } else if (relative.startsWith('src/main/resources/') && relative !== 'src/main/resources/fabric.mod.json' && !relative.endsWith('.png.b64')) {
       buildFiles.push({ path: relative, content: file.content });
     }
   }
-  const bytes = buildFiles.reduce((sum, file) => sum + Buffer.byteLength(file.content, 'utf8'), 0);
+  for (const file of files) {
+    if (!file.path.startsWith(prefix) || !file.path.endsWith('.png.b64')) continue;
+    const relative = file.path.slice(prefix.length);
+    const encoded = file.content.trim();
+    if (!/^src\/main\/resources\/assets\/[a-z][a-z0-9_]{0,63}\/textures\/item\/[a-z0-9_]+\.png\.b64$/.test(relative) ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+      throw new Error('FABRIC_TEXTURE_BASE64_INVALID');
+    }
+    const image = Buffer.from(encoded, 'base64');
+    if (image.length < 24 || image.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' ||
+        image.toString('ascii', 12, 16) !== 'IHDR') {
+      throw new Error('FABRIC_TEXTURE_PNG_INVALID');
+    }
+    const width = image.readUInt32BE(16);
+    const height = image.readUInt32BE(20);
+    if (width < 1 || height < 1 || width > 512 || height > 512) throw new Error('FABRIC_TEXTURE_DIMENSIONS_INVALID');
+    buildFiles.push({ path: relative.slice(0, -4), content: image });
+  }
+  const bytes = buildFiles.reduce((sum, file) => sum + (Buffer.isBuffer(file.content) ? file.content.length : Buffer.byteLength(file.content, 'utf8')), 0);
   if (buildFiles.length > 300 || bytes > 5 * 1024 * 1024) throw new Error('FABRIC_BUILD_WORKSPACE_QUOTA_EXCEEDED');
   return { metadata, files: buildFiles };
 }

@@ -25,6 +25,21 @@ test('creates a Fabric 26.3 project with Java 25 and official metadata profile',
   assert.ok(project.files.some((file) => file.path.endsWith('/PaiyMod.java')));
 });
 
+test('creates a registered starter sword with model, language and PNG texture resources', () => {
+  const project = createFabricModProject(options);
+  const source = project.files.find((file) => file.path.endsWith('/PaiyItems.java'))?.content ?? '';
+  assert.ok(source.includes('ToolMaterial.DIAMOND'));
+  assert.ok(source.includes('CreativeModeTabs.COMBAT'));
+  assert.ok(project.files.some((file) => file.path.endsWith('/items/paiy_sword.json')));
+  assert.ok(project.files.some((file) => file.path.endsWith('/models/item/paiy_sword.json')));
+  assert.ok(project.files.some((file) => file.path.endsWith('/lang/en_us.json')));
+  assert.ok(project.files.some((file) => file.path.endsWith('/textures/item/paiy_sword.png.b64')));
+  const build = prepareManagedFabricBuild(project.files, project.modRoot);
+  const texture = build.files.find((file) => file.path.endsWith('/textures/item/paiy_sword.png'));
+  assert.ok(texture && Buffer.isBuffer(texture.content));
+  assert.equal((texture?.content as Buffer).subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+});
+
 test('validates mod metadata, dependency profile and main Java entrypoint', () => {
   const project = createFabricModProject(options);
   const report = validateFabricModProject(project.files, project.modRoot);

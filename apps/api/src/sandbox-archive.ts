@@ -1,17 +1,18 @@
 import { normalizeProjectPath } from './project-files.js';
 
 export type SandboxFile = { path: string; content: string };
+export type SandboxArchiveFile = { path: string; content: string | Buffer };
 
 function writeOctal(header: Buffer, offset: number, length: number, value: number): void {
   const encoded = value.toString(8).padStart(length - 1, '0') + '\0';
   header.write(encoded, offset, length, 'ascii');
 }
 
-export function createTar(files: SandboxFile[]): Buffer {
+export function createTar(files: SandboxArchiveFile[]): Buffer {
   const blocks: Buffer[] = [];
   for (const file of files) {
     if (normalizeProjectPath(file.path) !== file.path) throw new Error('INVALID_TAR_ENTRY_PATH');
-    const content = Buffer.from(file.content, 'utf8');
+    const content = Buffer.isBuffer(file.content) ? file.content : Buffer.from(file.content, 'utf8');
     let name = file.path;
     let prefix = '';
     if (Buffer.byteLength(name, 'utf8') > 100) {

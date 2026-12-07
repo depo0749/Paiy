@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { config } from './config.js';
-import { createTar, type SandboxFile } from './sandbox-archive.js';
+import { createTar, type SandboxArchiveFile } from './sandbox-archive.js';
 import { FABRIC_PROFILE } from './minecraft-fabric.js';
 
 const engine = config.SANDBOX_DOCKER_HOST.replace(/\/$/, '');
@@ -73,18 +73,18 @@ function readTarFiles(archive: Buffer): Array<{ path: string; content: Buffer }>
   return files;
 }
 
-export async function executeFabricModBuild(files: SandboxFile[]): Promise<FabricBuildResult> {
+export async function executeFabricModBuild(files: SandboxArchiveFile[]): Promise<FabricBuildResult> {
   if (!Array.isArray(files) || files.length === 0 || files.length > 300) throw new Error('FABRIC_BUILD_WORKSPACE_EMPTY_OR_TOO_LARGE');
   let workspaceBytes = 0;
   const seen = new Set<string>();
   for (const file of files) {
     if (typeof file.path !== 'string' || typeof file.content !== 'string' ||
         !file.path || file.path.startsWith('/') || file.path.includes('..') ||
-        seen.has(file.path) || Buffer.byteLength(file.content, 'utf8') > 200 * 1024) {
+        seen.has(file.path) || (Buffer.isBuffer(file.content) ? file.content.length : Buffer.byteLength(file.content, 'utf8')) > 200 * 1024) {
       throw new Error('FABRIC_BUILD_INVALID_WORKSPACE_FILE');
     }
     seen.add(file.path);
-    workspaceBytes += Buffer.byteLength(file.content, 'utf8');
+    workspaceBytes += Buffer.isBuffer(file.content) ? file.content.length : Buffer.byteLength(file.content, 'utf8');
   }
   if (workspaceBytes > 5 * 1024 * 1024) throw new Error('FABRIC_BUILD_WORKSPACE_QUOTA_EXCEEDED');
 
