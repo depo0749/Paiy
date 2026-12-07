@@ -12,7 +12,7 @@ type AIConnection={id:string;provider:string;label:string;model:string};
 type AIWorkflowMode='single'|'parallel'|'compare'|'team';
 type GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};
 type GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
-type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;progress?:number;attempts?:number;heartbeatAt?:string|null;startedAt?:string|null;finishedAt?:string|null;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;artifact?:{id:string;fileName:string;sizeBytes:number;sha256:string};reportArtifact?:{id:string;fileName:string;sizeBytes:number;sha256:string};test?:{passed?:boolean;serverStarted?:boolean;modLoaded?:boolean;clientInstalled?:boolean;clientConnected?:boolean;clientSpawned?:boolean;customItemRegistered?:boolean;clientUsername?:string;error?:string|null};[key:string]:unknown}};
+type CloudTask={id:string;projectId:string;projectName:string;kind:string;operation?:string|null;status:string;progress?:number;attempts?:number;heartbeatAt?:string|null;startedAt?:string|null;finishedAt?:string|null;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;artifact?:{id:string;fileName:string;sizeBytes:number;sha256:string};reportArtifact?:{id:string;fileName:string;sizeBytes:number;sha256:string};test?:{passed?:boolean;serverStarted?:boolean;modLoaded?:boolean;clientInstalled?:boolean;clientConnected?:boolean;clientSpawned?:boolean;customItemRegistered?:boolean;clientUsername?:string;error?:string|null};[key:string]:unknown}};
 type ChatMessage={id?:string;role:'user'|'assistant';content:string;createdAt?:string;taskId?:string|null};
 type AIProposal={id:string;projectId:string;taskId?:string;status:'pending'|'approved'|'rejected'|'stale';summary:string;changes:{path:string;before:string;after:string}[];createdAt:string};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
@@ -117,6 +117,14 @@ function Dashboard() {
   useEffect(()=>{let alive=true;const load=()=>fetch(API+'/api/tasks',{credentials:'include'}).then(r=>r.ok?r.json():{tasks:[]}).then(d=>{if(alive)setCloudTasks(d.tasks||[]);}).catch(()=>{});load();const timer=window.setInterval(load,5000);return()=>{alive=false;window.clearInterval(timer);};},[]);
   useEffect(()=>{if(!ideProjectId&&projects.length)setIdeProjectId(projects[0].id);},[projects,ideProjectId]);
   useEffect(()=>{if(!minecraftProjectId&&projects.length)setMinecraftProjectId(projects[0].id);},[projects,minecraftProjectId]);
+  useEffect(()=>{
+    if(!minecraftProjectId)return;
+    const latestTest=cloudTasks.find(task=>task.projectId===minecraftProjectId&&task.kind==='minecraft'&&task.operation==='test_fabric_server');
+    setMinecraftFabricTestTaskId(current=>{
+      const currentTask=cloudTasks.find(task=>task.id===current&&task.projectId===minecraftProjectId&&task.operation==='test_fabric_server');
+      return currentTask?current:(latestTest?.id||'');
+    });
+  },[cloudTasks,minecraftProjectId]);
   useEffect(()=>{
     if(active!=='Minecraft Studio'||!minecraftProjectId)return;
     let alive=true;
@@ -320,7 +328,7 @@ function Dashboard() {
       const project=projects.find(item=>item.id===minecraftProjectId);
       setMinecraftTaskId(d.task.id);
       setSelectedTaskId(d.task.id);
-      setCloudTasks(tasks=>[{id:d.task.id,projectId:minecraftProjectId,projectName:project?.name||'Proje',kind:'minecraft',status:'queued',createdAt:new Date().toISOString()},...tasks]);
+      setCloudTasks(tasks=>[{id:d.task.id,projectId:minecraftProjectId,projectName:project?.name||'Proje',kind:'minecraft',operation:'test_fabric_server',status:'queued',createdAt:new Date().toISOString()},...tasks]);
       setNotice('Minecraft datapack doğrulaması bulut kuyruğuna alındı. Görev bilgisayarın kapansa da worker üzerinde yürütülür.');
     }catch(e){setNotice(e instanceof Error?e.message:'Minecraft doğrulaması başlatılamadı.');}
     finally{setMinecraftBusy(false);}
