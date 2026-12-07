@@ -43,6 +43,16 @@ The execution adapter supports multi-file Node/Python workspaces and local impor
 
 The Gradle build container needs outbound access to dependency repositories. User Java source is compiled with annotation processing disabled and is not run by this build task. This is a bounded first build adapter, not the final isolated game test server requested by the specification.
 
+## Minecraft Studio: Java 26.3 Resource Pack
+
+- POST /api/projects/:id/minecraft/resource-pack with { "name": "Paiy Sword Resources", "namespace": "paiy_adventure", "description": "Texture and model overrides" } creates a versioned project under `minecraft/resourcepacks/paiy_adventure_resourcepack`.
+- The template targets Minecraft Java 26.3 / resource pack format 97.1, as published in Mojang's 26.3 release notes.
+- Generated assets include `pack.mcmeta`, `assets/<namespace>/items/paiy_sword.json`, a handheld item model, `lang/en_us.json` and a 16×16 PNG sword texture. The texture is stored in project text files as a `.png.b64` sidecar and decoded to binary during export.
+- POST /api/tasks with { "projectId": "<uuid>", "kind": "minecraft", "payload": { "operation": "validate_resource_pack", "packRoot": "minecraft/resourcepacks/paiy_adventure_resourcepack" } } queues persistent static validation.
+- GET /api/projects/:id/minecraft/resource-pack/export?packRoot=minecraft%2Fresourcepacks%2Fpaiy_adventure_resourcepack returns a ZIP with `pack.mcmeta` at its root after validation succeeds.
+
+Validation checks the resource-pack format, JSON item/model definitions, item translation, path safety and PNG signature/dimensions. The export is a resource-pack archive, not a gameplay test; installing it with the corresponding Fabric mod/client is still needed to inspect the rendered item in Minecraft.
+
 ## Minecraft Studio: Java datapack workflow
 
 The first Minecraft vertical slice supports **Minecraft Java datapacks only**. It does not launch a Minecraft server or game client and does not claim in-game behavioral validation.
@@ -53,7 +63,7 @@ The first Minecraft vertical slice supports **Minecraft Java datapacks only**. I
 - GET /api/projects/:id/minecraft/datapack/export?packRoot=datapacks%2Fpaiy_adventure_datapack returns a ZIP only after server-side validation succeeds. The ZIP has pack.mcmeta at its root so it can be installed as a data pack.
 - Validation checks pack metadata/format range, JSON syntax, function tag values and references to namespaced functions, path safety and slash-prefixed mcfunction commands.
 
-The datapack validation is static. It does not prove that every command is compatible with the selected Minecraft release and does not load the pack in a real world. The following remain separate work: NeoForge mod compilation, Paper plugin/resource-pack pipelines, schematic/world editing, NPC/boss/item behavior and isolated Minecraft server plus compatible client testing with logs and performance capture. Fabric 26.3 Java source compilation and JAR packaging are implemented separately, but the resulting mod is not yet launched in a real game client/server.
+The datapack validation is static. It does not prove that every command is compatible with the selected Minecraft release and does not load the pack in a real world. The following remain separate work: NeoForge mod compilation, Paper plugin pipeline, schematic/world editing, NPC/boss behavior, richer item authoring and isolated Minecraft server plus compatible client testing with logs and performance capture. Fabric 26.3 Java source compilation and JAR packaging are implemented separately, but the resulting mod is not yet launched in a real game client/server.
 
 The CI workflow creates a datapack, queues the persistent validation task, checks the completed result, downloads the ZIP and tests the archive contents. This is an API/worker integration test, not a real game-client test.
 

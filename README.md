@@ -15,6 +15,7 @@ AI destekli modüler geliştirme platformu. Ortak hesap, proje, AI bağlantılar
 - Çoklu AI görev modları: tekli, paralel, karşılaştırmalı ve ekip (planla, uzman katkıları al, sentezle). Çıktılar görev geçmişinde saklanır; ajanlar dosyalara otomatik yazmaz.
 - Error Center'da başarısız görevleri analiz etme, mevcut küçük kaynak dosyalar için onay bekleyen AI değişiklik taslağı oluşturma, önce/sonra karşılaştırma ve onaylı değişiklikleri yeni dosya revizyonları olarak uygulama.
 - Minecraft Studio Java datapack iş akışı: sürüm/format seçimi, `pack.mcmeta` ve örnek `load` / `tick` / `hello` fonksiyonları üretimi, proje revizyonlarına kaydetme, kalıcı worker üzerinde statik doğrulama ve ZIP dışa aktarma.
+- Minecraft Studio Resource Pack iş akışı: Minecraft Java 26.3 / format 97.1 `pack.mcmeta`, item modeli, dil dosyası, ortak 16×16 PNG texture, kalıcı doğrulama ve kök dizinde `pack.mcmeta` olan ZIP dışa aktarma.
 - Minecraft Studio Fabric 26.3 mod akışı: Java 25 başlangıç projesi, kayıtlı özel Paiy kılıcı, savaş sekmesi, item modeli/çevirisi ve 16×16 PNG texture, izole JDK 25/Gradle 9.9.3 worker derlemesi ve JAR artifact indirme.
 
 ## IDE sandbox
@@ -42,10 +43,10 @@ Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `0
 - AI görev orkestrasyonu (tekli, paralel, karşılaştırmalı ve ekip modları) çalışır; ancak ajan çıktıları öneri olarak saklanır. Ajanların ayrı branch/worktree üzerinde doğrudan kod üretmesi, çakışma çözümü ve otomatik merge henüz yok.
 - Error Center için ayrı Git branch/worktree üzerinde AI düzeltmesi, Git diff/merge onayı ve otomatik test/audit trail. Mevcut onay akışı ana proje dosyalarına revision geçmişi ile yazıyor; branch tabanlı birleştirme henüz yok.
 - Unity 3D Studio ve 2D/3D Game Studio motor yürütücüleri.
-- Minecraft tarafında NeoForge mod derleme, plugin/resource-pack üretimi, dünya/schematic editörü, boss/eşya davranışları ve gerçek Minecraft sunucusu/istemcisiyle oyun içi test. Mevcut Fabric build profili yalnızca Minecraft Java 26.3 içindir; sürüm matrisi genişletilmelidir. Datapack ve Fabric JAR derlemesi gerçek oyun sunucusu/istemci testi değildir.
+- Minecraft tarafında NeoForge mod derleme, Paper plugin üretimi, dünya/schematic editörü, boss davranışları, zengin eşya üretim araçları ve gerçek Minecraft sunucusu/istemcisiyle oyun içi test. Mevcut Fabric build profili yalnızca Minecraft Java 26.3 içindir; sürüm matrisi genişletilmelidir. Datapack, Resource Pack ve Fabric JAR üretimi gerçek oyun sunucusu/istemci testi değildir.
 - AI ajan adımları için kalıcı checkpoint, worker heartbeat, görev logları ve başarısız görevleri yeniden kuyruğa alma uygulanmıştır. Kullanıcı tarafından pause/resume, genel görev/workspace checkpoint-restore, object storage ve otomatik yedekleme henüz yok.
  
-Unity ve Game Studio kartları henüz çalışan motorlar değildir; bu görevler desteklenmeyen executor nedeniyle `blocked` durumunda görünür. Minecraft Studio'da Java datapack üretimi/statik doğrulama/ZIP dışa aktarma ve Fabric 26.3 mod projesi oluşturma/Gradle derleme/JAR indirme çalışır. NeoForge, Paper plugin, resource-pack, dünya editörü ve gerçek Minecraft sunucusu/istemci testi henüz uygulanmamıştır. CI; Docker Compose, web/API derlemeleri, API testleri, Node/Python sandbox yürütmesi, datapack ZIP akışı ve gerçek Fabric Gradle build/JAR indirme akışını uçtan uca doğrular.
+Unity ve Game Studio kartları henüz çalışan motorlar değildir; bu görevler desteklenmeyen executor nedeniyle `blocked` durumunda görünür. Minecraft Studio'da Java datapack üretimi/statik doğrulama/ZIP dışa aktarma, Resource Pack üretimi/statik doğrulama/ZIP dışa aktarma ve Fabric 26.3 mod projesi oluşturma/Gradle derleme/JAR indirme çalışır. NeoForge, Paper plugin, dünya editörü ve gerçek Minecraft sunucusu/istemci testi henüz uygulanmamıştır. CI; Docker Compose, web/API derlemeleri, API testleri, Node/Python sandbox yürütmesi, datapack ve Resource Pack ZIP akışları ve gerçek Fabric Gradle build/JAR indirme akışını uçtan uca doğrular.
 
 ## Üretim güvenliği
 
