@@ -6,6 +6,7 @@ import { executeAIWorkflow, type AIMessage } from './ai.js';
 import type { AIWorkflowMode } from './ai-workflow-policy.js';
 import { executeSandbox } from './sandbox.js';
 import { appendConversationMessage } from './conversations.js';
+import { validateMinecraftDatapack } from './minecraft-datapack.js';
 
 type TaskData = { taskId: string; projectId: string; payload: Record<string, unknown> };
 type LogLevel = 'info' | 'warn' | 'error';
@@ -22,7 +23,7 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
   if (['completed','failed','blocked','queue_error'].includes(task.rows[0].status)) {
     return { alreadyFinalized: true, status: task.rows[0].status };
   }
-  if (!['ai','build','test'].includes(task.rows[0].kind)) {
+  if (!['ai','build','test','minecraft'].includes(task.rows[0].kind)) {
     const reason = 'EXECUTOR_NOT_CONFIGURED:' + task.rows[0].kind;
     const blocked = await pool.query(
       "UPDATE tasks SET status='blocked',error=$1,progress=100,finished_at=NOW(),heartbeat_at=NOW(),updated_at=NOW() WHERE id=$2 AND status='queued' RETURNING id",
@@ -93,6 +94,23 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
       }
 
       return output;
+    }
+
+    if (task.rows[0].kind === 'minecraft') {
+      if (payload.operation !== 'validate_datapack' || typeof payload.packRoot !== 'string') throw new Error('INVALID_MINECRAFT_VALIDATION_TASK');
+      const packRoot = payload.packRoot;
+      await pool.query('UPDATE tasks SET progress=15,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+      await writeTaskLog(taskId,'info','Minecraft datapack dosyaları ve metadata denetleniyor.');
+      const workspace = await pool.query('SELECT path,content FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 300',[projectId]);
+      const report = validateMinecraftDatapack(workspace.rows, packRoot);
+      const status = report.valid ? 'completed' : 'failed';
+      await pool.query('UPDATE tasks SET status=$1,result=$2,error=$3,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$4',
+        [status,JSON.stringify(report),report.valid?null:'MINECRAFT_DATAPACK_VALIDATION_FAILED',taskId]);
+      await writeTaskLog(taskId,report.valid?'info':'error',report.valid
+        ? 'Datapack doğrulaması başarılı; '+report.checkedFiles+' dosya denetlendi.'
+        : 'Datapack doğrulaması '+report.errors.length+' hata ile tamamlandı.');
+      for(const warning of report.warnings)await writeTaskLog(taskId,'warn',warning);
+      return report;
     }
 
     if (task.rows[0].kind === 'build' || task.rows[0].kind === 'test') {
