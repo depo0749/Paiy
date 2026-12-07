@@ -36,6 +36,16 @@ Worker yalnızca özel kontrol ağı üzerinden Docker engine'e erişir; engine'
 
 Sandbox ağı kapalı olduğundan npm/pip paket indirme şu an yapılmaz. Node/Python standart kütüphaneleri ve kaydedilmiş proje dosyaları kullanılabilir.
 
+## Üretimde e-posta ve GitHub kimlik doğrulaması
+
+E-posta/parola kaydı ve girişi için API ile web servisi aynı HTTPS üretim alan adlarıyla yapılandırılmalıdır. Railway'de API servisinde `CORS_ORIGIN=https://paiy-web-production.up.railway.app`, `FRONTEND_URL=https://paiy-web-production.up.railway.app` ve `COOKIE_SECURE=true`; web servisinde `VITE_API_URL=https://paiy-api-production.up.railway.app` kullanılır.
+
+GitHub OAuth ile giriş için GitHub Developer Settings altında bir OAuth App oluşturun:
+- Homepage URL: `https://paiy-web-production.up.railway.app`
+- Authorization callback URL: `https://paiy-api-production.up.railway.app/api/auth/github/callback`
+
+GitHub OAuth App'ten alınan Client ID ve Client Secret değerlerini yalnızca Railway API servisinde `GITHUB_CLIENT_ID` ve `GITHUB_CLIENT_SECRET` değişkenleri olarak saklayın. GitHub giriş düğmesi bu iki değişken de tanımlıysa etkinleşir. API `GET /api/auth/providers` uç noktası kullanılabilir sağlayıcı durumunu bildirir.
+
 ## Yerel kurulum
 
 1. `.env.example` dosyasını `.env` olarak kopyalayın.
