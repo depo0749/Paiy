@@ -70,3 +70,14 @@ test('rejects oversized plans and maps without any placed blocks', () => {
   assert.throws(() => createMinecraftMap({ ...options, layers: '.'.repeat(33) }), /MINECRAFT_MAP_DIMENSIONS_INVALID/);
   assert.throws(() => createMinecraftMap({ ...options, layers: '....\n....' }), /MINECRAFT_MAP_EMPTY/);
 });
+
+
+test('rejects manually edited fill commands outside the declared map bounds', () => {
+  const map = createMinecraftMap(options);
+  const edited = map.files.map((file) => file.path.endsWith('/function/map/build.mcfunction')
+    ? { ...file, content: file.content.replace('fill ~2 ~-1 ~2', 'fill ~999999 ~-1 ~2') }
+    : file);
+  const report = validateMinecraftMap(edited, map.packRoot);
+  assert.equal(report.valid, false);
+  assert.ok(report.errors.includes('MINECRAFT_MAP_UNSAFE_BUILD_COMMAND'));
+});
