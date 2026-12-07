@@ -19,6 +19,16 @@ type CloudTask={id:string;projectId:string;projectName:string;kind:string;operat
 type ChatMessage={id?:string;role:'user'|'assistant';content:string;createdAt?:string;taskId?:string|null};
 type AIProposal={id:string;projectId:string;taskId?:string;connectionId?:string|null;connectionLabel?:string|null;provider?:string|null;model?:string|null;status:'pending'|'approved'|'rejected'|'stale';summary:string;changes:{path:string;before:string;after:string}[];createdAt:string};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
+type UnityPrimitive='Cube'|'Sphere'|'Capsule'|'Cylinder'|'Plane'|'Light'|'Camera';
+type UnityVector3={x:number;y:number;z:number};
+type UnitySceneObject={id:string;name:string;primitive:UnityPrimitive;position:UnityVector3;rotation:UnityVector3;scale:UnityVector3;color:string};
+function projectUnityPoint(x:number,y:number,z:number,angle:number){
+  const radians=angle*Math.PI/180;
+  const rx=x*Math.cos(radians)-z*Math.sin(radians);
+  const rz=x*Math.sin(radians)+z*Math.cos(radians);
+  return {x:320+(rx-rz)*22,y:215+(rx+rz)*11-y*22};
+}
+function unityPolygon(points:{x:number;y:number}[]){return points.map(point=>point.x.toFixed(1)+','+point.y.toFixed(1)).join(' ');}
 type Studio = 'Genel Bakış' | 'Projeler' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları' | 'Görev Yöneticisi';
 const studios = [
   { name: 'IDE Studio' as const, icon: Code2, desc: 'Kodla, çalıştır, hata ayıkla ve önizle.', tag: 'GELİŞTİRME' },
@@ -48,6 +58,22 @@ function Dashboard() {
   const [ideTerminalOpen,setIdeTerminalOpen]=useState(false);
   const [ideBackups,setIdeBackups]=useState<{id:string;reason:string;label:string;fileCount:number;totalBytes:number;createdAt:string}[]>([]);
   const [backupBusy,setBackupBusy]=useState(false);
+  const [unityProjectId,setUnityProjectId]=useState('');
+  const [unitySceneSlug,setUnitySceneSlug]=useState('main-scene');
+  const [unitySceneName,setUnitySceneName]=useState('Paiy 3D Sahnesi');
+  const [unityObjects,setUnityObjects]=useState<UnitySceneObject[]>([
+    {id:'ground-1',name:'Ground',primitive:'Cube',position:{x:0,y:-0.55,z:0},rotation:{x:0,y:0,z:0},scale:{x:12,y:1,z:12},color:'#52647A'},
+    {id:'hero-1',name:'Hero',primitive:'Capsule',position:{x:0,y:1,z:0},rotation:{x:0,y:0,z:0},scale:{x:1,y:1.8,z:1},color:'#778CFF'},
+    {id:'light-1',name:'Key Light',primitive:'Light',position:{x:2,y:6,z:-2},rotation:{x:35,y:30,z:0},scale:{x:1,y:1,z:1},color:'#FFE9AF'},
+    {id:'camera-1',name:'Main Camera',primitive:'Camera',position:{x:4,y:3,z:-6},rotation:{x:15,y:145,z:0},scale:{x:1,y:1,z:1},color:'#FFFFFF'},
+  ]);
+  const [unitySelectedObjectId,setUnitySelectedObjectId]=useState('hero-1');
+  const [unityViewAngle,setUnityViewAngle]=useState(38);
+  const [unityBusy,setUnityBusy]=useState(false);
+  const [unitySceneRoot,setUnitySceneRoot]=useState('');
+  const [unitySceneFiles,setUnitySceneFiles]=useState<string[]>([]);
+  const [unityValidationTaskId,setUnityValidationTaskId]=useState('');
+  const [unityAiTaskId,setUnityAiTaskId]=useState('');
   const [gameProjectId,setGameProjectId]=useState('');
   const [gameBusy,setGameBusy]=useState(false);
   const [gamePlayKey,setGamePlayKey]=useState(0);
