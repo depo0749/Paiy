@@ -314,3 +314,14 @@
 .minecraft-fabric-weapon-grid>label>select,.minecraft-fabric-weapon-grid>label>input{height:33px;width:100%;min-width:0;padding:0 9px;border:1px solid #30384a;border-radius:6px;background:#0c111b;color:#e2e6ef;font:10px 'DM Sans'}
 .minecraft-fabric-weapon-grid>label>small{font-size:8px;color:#657189}
 @media(max-width:560px){.minecraft-fabric-weapon-grid{grid-template-columns:1fr}}
+
+
+.minecraft-eula-consent{display:flex;align-items:flex-start;gap:8px;padding:10px;border:1px solid #48415f;border-radius:7px;background:#171628;color:#d9d5ef;font-size:9px;line-height:1.5}
+.minecraft-eula-consent input{width:14px;height:14px;flex:0 0 auto;margin:1px 0 0;accent-color:#8e7cf0}
+.minecraft-eula-consent a{color:#b9adff;text-decoration:underline}
+.minecraft-server-test-result{border-color:#4b486b;background:#151623}
+.minecraft-test-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0}
+.minecraft-test-checks span{padding:7px 8px;border-radius:6px;font-size:9px}
+.minecraft-test-checks .passed{color:#bde8c8;background:#13271b;border:1px solid #31553b}
+.minecraft-test-checks .failed{color:#f0b2b5;background:#29191d;border:1px solid #62343b}
+@media(max-width:560px){.minecraft-test-checks{grid-template-columns:1fr}}

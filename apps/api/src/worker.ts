@@ -1,5 +1,5 @@
 import { Worker, type Job } from 'bullmq';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { connection } from './queue.js';
 import { pool } from './db.js';
 import { executeAIWorkflow, type AIMessage } from './ai.js';
@@ -10,6 +10,7 @@ import { validateMinecraftDatapack } from './minecraft-datapack.js';
 import { prepareManagedFabricBuild } from './minecraft-fabric.js';
 import { executeFabricModBuild } from './fabric-build-executor.js';
 import { validateMinecraftResourcePack } from './minecraft-resource-pack.js';
+import { executeMinecraftServerTest } from './minecraft-test-executor.js';
 
 type TaskData = { taskId: string; projectId: string; payload: Record<string, unknown> };
 type LogLevel = 'info' | 'warn' | 'error';
@@ -202,6 +203,111 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
           client.release();
         }
         await writeTaskLog(taskId,'info','Fabric derlemesi başarılı; '+build.fileName+' ('+artifactSize+' byte) artifact olarak kaydedildi.');
+        return result;
+      }
+      if (payload.operation === 'test_fabric_server' && typeof payload.modRoot === 'string') {
+        if (payload.eulaAccepted !== true) throw new Error('MINECRAFT_EULA_ACCEPTANCE_REQUIRED');
+        const modRoot = payload.modRoot;
+        const prefix = modRoot + '/';
+        await pool.query('UPDATE tasks SET progress=5,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+        await writeTaskLog(taskId,'info','Kullanıcının Minecraft EULA onayı kaydedildi; Fabric test ortamı hazırlanıyor.');
+        const workspace = await pool.query(
+          'SELECT path,content FROM project_files WHERE project_id=$1 AND left(path,char_length($2))=$2 ORDER BY path LIMIT 300',
+          [projectId,prefix],
+        );
+        if (!workspace.rowCount) throw new Error('FABRIC_PROJECT_NOT_FOUND');
+        const prepared = prepareManagedFabricBuild(workspace.rows, modRoot);
+        await pool.query('UPDATE tasks SET progress=15,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+        await writeTaskLog(taskId,'info','Test edilecek Fabric modu güvenli managed Gradle ortamında derleniyor.');
+        const build = await executeFabricModBuild(prepared.files);
+        const buildResult = {
+          runtime: 'java',
+          exitCode: build.exitCode,
+          durationMs: build.durationMs,
+          stdout: build.output,
+          stderr: '',
+          minecraftVersion: '26.3',
+          javaVersion: 25,
+        };
+        if (build.exitCode !== 0 || !build.artifact || !build.fileName || !build.sha256) {
+          const failure = { ...buildResult, artifact: null, test: null };
+          await pool.query(
+            "UPDATE tasks SET status='failed',result=$1,error=$2,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$3",
+            [JSON.stringify(failure),'FABRIC_GRADLE_BUILD_FAILED',taskId],
+          );
+          await writeTaskLog(taskId,'error','Fabric Gradle derlemesi başarısız; Minecraft test sunucusu başlatılmadı.');
+          return failure;
+        }
+
+        await pool.query('UPDATE tasks SET progress=35,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+        await writeTaskLog(taskId,'info','İzole Fabric 26.3 sunucusu ve uyumlu otomatik test istemcisi hazırlanıyor.');
+        const report = await executeMinecraftServerTest({
+          taskId,
+          modId: prepared.metadata.modId,
+          modJar: build.artifact,
+          eulaAccepted: payload.eulaAccepted === true,
+        });
+        const artifactId = randomUUID();
+        const reportArtifactId = randomUUID();
+        const reportBytes = Buffer.from(JSON.stringify(report,null,2),'utf8');
+        if (reportBytes.length > 5 * 1024 * 1024) throw new Error('MINECRAFT_TEST_REPORT_TOO_LARGE');
+        const artifact = {
+          id: artifactId,
+          fileName: prepared.metadata.modId + '-fabric-test.jar',
+          sizeBytes: build.artifact.length,
+          sha256: build.sha256,
+        };
+        const reportArtifact = {
+          id: reportArtifactId,
+          fileName: prepared.metadata.modId + '-minecraft-test-report.json',
+          sizeBytes: reportBytes.length,
+          sha256: createHash('sha256').update(reportBytes).digest('hex'),
+        };
+        const test = {
+          passed: report.passed,
+          serverStarted: report.serverStarted,
+          modLoaded: report.modLoaded,
+          clientInstalled: report.clientInstalled,
+          clientConnected: report.clientConnected,
+          clientSpawned: report.clientSpawned,
+          customItemRegistered: report.customItemRegistered,
+          clientUsername: report.clientUsername,
+          error: report.error,
+        };
+        const result = {
+          ...buildResult,
+          exitCode: report.passed ? 0 : 1,
+          durationMs: build.durationMs + report.durationMs,
+          artifact,
+          reportArtifact,
+          test,
+        };
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            'INSERT INTO project_artifacts(id,project_id,task_id,file_name,content_type,size_bytes,sha256,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+            [artifactId,projectId,taskId,artifact.fileName,'application/java-archive',artifact.sizeBytes,build.sha256,build.artifact],
+          );
+          await client.query(
+            'INSERT INTO project_artifacts(id,project_id,task_id,file_name,content_type,size_bytes,sha256,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+            [reportArtifactId,projectId,taskId,reportArtifact.fileName,'application/json',reportArtifact.sizeBytes,reportArtifact.sha256,reportBytes],
+          );
+          await client.query(
+            "UPDATE tasks SET status=$1,result=$2,error=$3,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$4",
+            [report.passed?'completed':'failed',JSON.stringify(result),report.passed?null:'MINECRAFT_SERVER_TEST_FAILED',taskId],
+          );
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK').catch(()=>undefined);
+          throw error;
+        } finally {
+          client.release();
+        }
+        await writeTaskLog(taskId,report.passed?'info':'error',report.passed
+          ? 'Gerçek Fabric sunucu testi başarılı: mod yüklendi, test istemcisi bağlandı ve özel kılıç kaydı doğrulandı.'
+          : 'Fabric sunucu testi başarısız: '+(report.error??'MINECRAFT_SERVER_TEST_FAILED'));
+        await writeTaskLog(taskId,'info','Sunucu ve istemci logları test raporu artifact dosyasına kaydedildi.');
         return result;
       }
       throw new Error('INVALID_MINECRAFT_TASK_OPERATION');

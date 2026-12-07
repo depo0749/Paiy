@@ -12,7 +12,7 @@ type AIConnection={id:string;provider:string;label:string;model:string};
 type AIWorkflowMode='single'|'parallel'|'compare'|'team';
 type GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};
 type GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
-type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;progress?:number;attempts?:number;heartbeatAt?:string|null;startedAt?:string|null;finishedAt?:string|null;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;artifact?:{id:string;fileName:string;sizeBytes:number;sha256:string};[key:string]:unknown}};
+type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;progress?:number;attempts?:number;heartbeatAt?:string|null;startedAt?:string|null;finishedAt?:string|null;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;artifact?:{id:string;fileName:string;sizeBytes:number;sha256:string};reportArtifact?:{id:string;fileName:string;sizeBytes:number;sha256:string};test?:{passed?:boolean;serverStarted?:boolean;modLoaded?:boolean;clientInstalled?:boolean;clientConnected?:boolean;clientSpawned?:boolean;customItemRegistered?:boolean;clientUsername?:string;error?:string|null};[key:string]:unknown}};
 type ChatMessage={id?:string;role:'user'|'assistant';content:string;createdAt?:string;taskId?:string|null};
 type AIProposal={id:string;projectId:string;taskId?:string;status:'pending'|'approved'|'rejected'|'stale';summary:string;changes:{path:string;before:string;after:string}[];createdAt:string};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
@@ -83,6 +83,8 @@ function Dashboard() {
   const [minecraftFabricRoot,setMinecraftFabricRoot]=useState('');
   const [minecraftFabricFiles,setMinecraftFabricFiles]=useState<string[]>([]);
   const [minecraftFabricTaskId,setMinecraftFabricTaskId]=useState('');
+  const [minecraftFabricTestTaskId,setMinecraftFabricTestTaskId]=useState('');
+  const [minecraftEulaAccepted,setMinecraftEulaAccepted]=useState(false);
   const [minecraftResourcePackName,setMinecraftResourcePackName]=useState('Paiy Macera Kaynak Paketi');
   const [minecraftResourceNamespace,setMinecraftResourceNamespace]=useState('paiy_adventure');
   const [minecraftResourceDescription,setMinecraftResourceDescription]=useState('Paiy Adventure kılıç modeli ve texture kaynak paketi');
@@ -376,6 +378,28 @@ function Dashboard() {
       setCloudTasks(tasks=>[{id:d.task.id,projectId:minecraftProjectId,projectName:project?.name||'Proje',kind:'minecraft',status:'queued',createdAt:new Date().toISOString()},...tasks]);
       setNotice('Fabric Gradle build bulut worker kuyruğuna alındı. Tarayıcıyı kapatsan da sunucuda devam eder.');
     }catch(e){setNotice(e instanceof Error?e.message:'Fabric derlemesi başlatılamadı.');}
+    finally{setMinecraftBusy(false);}
+  };
+  const testMinecraftFabricServer=async()=>{
+    if(minecraftBusy)return;
+    if(!minecraftProjectId||!minecraftFabricRoot){setNotice('Önce bir Fabric mod projesi oluştur.');return;}
+    if(!minecraftEulaAccepted){setNotice('Minecraft EULA onayı olmadan test sunucusu başlatılamaz.');return;}
+    const activeTest=cloudTasks.find(task=>task.id===minecraftFabricTestTaskId&&['queued','running'].includes(task.status));
+    if(activeTest){setNotice('Bu Fabric projesinin gerçek sunucu testi zaten devam ediyor.');return;}
+    setMinecraftBusy(true);
+    try{
+      const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        projectId:minecraftProjectId,kind:'minecraft',payload:{operation:'test_fabric_server',modRoot:minecraftFabricRoot,eulaAccepted:true}
+      })});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.message||d.error||'Minecraft sunucu testi başlatılamadı.');
+      const project=projects.find(item=>item.id===minecraftProjectId);
+      setMinecraftFabricTestTaskId(d.task.id);
+      setMinecraftEulaAccepted(false);
+      setSelectedTaskId(d.task.id);
+      setCloudTasks(tasks=>[{id:d.task.id,projectId:minecraftProjectId,projectName:project?.name||'Proje',kind:'minecraft',status:'queued',createdAt:new Date().toISOString()},...tasks]);
+      setNotice('Fabric 26.3 gerçek sunucu + otomatik istemci testi bulut kuyruğuna alındı. Tarayıcıyı kapatsan da devam eder.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Minecraft sunucu testi başlatılamadı.');}
     finally{setMinecraftBusy(false);}
   };
   const createMinecraftResourcePack=async()=>{
@@ -693,6 +717,15 @@ function Dashboard() {
                   <button className="primary-button" disabled={minecraftBusy||!minecraftProjectId||!minecraftFabricRoot||!!cloudTasks.find(task=>task.id===minecraftFabricTaskId&&['queued','running'].includes(task.status))} onClick={buildMinecraftFabricMod}><Terminal size={13}/>{cloudTasks.find(task=>task.id===minecraftFabricTaskId&&['queued','running'].includes(task.status))?'Derleniyor…':'Gradle ile JAR oluştur'}</button>
                 </div>
                 <small className="minecraft-hint">Kılıç ayarları <code>src/main/resources/paiy/fabric-sword.json</code> dosyasına kaydedilir. Sonraki Gradle build bu dosyadan kayıt kodunu yeniden üretir. Proje build.gradle, buildSrc ve annotation processor kodları yürütülmez.</small>
+                <label className="minecraft-eula-consent">
+                  <input type="checkbox" checked={minecraftEulaAccepted} onChange={e=>setMinecraftEulaAccepted(e.target.checked)}/>
+                  <span>Minecraft EULA koşullarını okudum ve kabul ediyorum. <a href="https://www.minecraft.net/eula" target="_blank" rel="noreferrer">Resmî Minecraft EULA</a></span>
+                </label>
+                <div className="minecraft-fabric-actions">
+                  <button className="primary-button" disabled={minecraftBusy||!minecraftProjectId||!minecraftFabricRoot||!minecraftEulaAccepted||!!cloudTasks.find(task=>task.id===minecraftFabricTestTaskId&&['queued','running'].includes(task.status))} onClick={testMinecraftFabricServer}><ShieldCheck size={13}/> Gerçek sunucu / istemci testi</button>
+                </div>
+                <small className="minecraft-hint">Bu işlem yalnızca onayından sonra geçici Fabric 26.3 sunucusu açar; otomatik test istemcisi bağlanır, dünyaya spawn olur ve Paiy kılıcının kayıtlı olduğunu kontrol eder. Grafik oyun penceresi / canlı görüntü aktarımı bu aşamada yoktur.</small>
+
               </div>
               <div className="minecraft-fabric-files">
                 {minecraftFabricRoot?<><div className="minecraft-pack-root"><small>AKTİF FABRIC MOD</small><b>{minecraftFabricRoot}</b></div>
@@ -701,6 +734,24 @@ function Dashboard() {
                 </>:<div className="minecraft-empty"><Package size={23}/><b>Henüz Fabric mod projesi yok</b><small>Bir mod adı ve ID belirle. Paiy başlangıç Java sınıfını, fabric.mod.json ve Gradle yapılandırmasını oluşturacak.</small></div>}
               </div>
             </div>
+            {minecraftFabricTestTaskId&&(()=>{const task=cloudTasks.find(item=>item.id===minecraftFabricTestTaskId);return task?<div className="minecraft-fabric-result minecraft-server-test-result">
+              <div><b>Gerçek Minecraft sunucu / istemci testi</b><span className={'minecraft-task-state '+task.status}>{task.status==='queued'?'Sırada':task.status==='running'?'Sunucu / istemci çalışıyor':task.status==='completed'?(task.result?.test?.passed?'Test başarılı':'Test tamamlandı'):'Test başarısız'}</span></div>
+              {task.error&&<p>{task.error}</p>}
+              {task.result?.test&&<div className="minecraft-test-checks">
+                {([
+                  ['Sunucu başladı',task.result.test.serverStarted],
+                  ['Mod yüklendi',task.result.test.modLoaded],
+                  ['Test istemcisi kuruldu',task.result.test.clientInstalled],
+                  ['İstemci bağlandı',task.result.test.clientConnected],
+                  ['Dünyaya spawn oldu',task.result.test.clientSpawned],
+                  ['Özel kılıç kaydı bulundu',task.result.test.customItemRegistered],
+                ] as [string,boolean|undefined][]).map(([label,passed])=><span className={passed?'passed':'failed'} key={label}>{passed?'✓':'✕'} {label}</span>)}
+              </div>}
+              {task.result?.reportArtifact&&<div className="minecraft-artifact-row"><div><b>{task.result.reportArtifact.fileName}</b><small>{(task.result.reportArtifact.sizeBytes/1024).toFixed(1)} KB · Sunucu ve istemci logları</small></div><a className="primary-button" href={API+'/api/tasks/'+task.id+'/artifacts/'+task.result.reportArtifact.id} download={task.result.reportArtifact.fileName}><Download size={13}/> Test raporunu indir</a></div>}
+              {task.result?.artifact&&<div className="minecraft-artifact-row"><div><b>{task.result.artifact.fileName}</b><small>{(task.result.artifact.sizeBytes/1024/1024).toFixed(2)} MB · SHA-256 {task.result.artifact.sha256.slice(0,16)}…</small></div><a className="secondary-button" href={API+'/api/tasks/'+task.id+'/artifacts/'+task.result.artifact.id} download={task.result.artifact.fileName}><Download size={13}/> Test edilen JAR</a></div>}
+              {typeof task.result?.stdout==='string'&&<details className="minecraft-build-log"><summary>Fabric derleme çıktısını görüntüle</summary><pre>{task.result.stdout}</pre></details>}
+              <button className="secondary-button" onClick={()=>{setSelectedTaskId(task.id);setActive('Görev Yöneticisi');}}>Görev yöneticisinde aç</button>
+            </div>:null;})()}
             {minecraftFabricTaskId&&(()=>{const task=cloudTasks.find(item=>item.id===minecraftFabricTaskId);return task?<div className="minecraft-fabric-result">
               <div><b>Son Fabric derlemesi</b><span className={'minecraft-task-state '+task.status}>{task.status==='queued'?'Sırada':task.status==='running'?'Gradle çalışıyor':task.status==='completed'?'JAR hazır':task.status==='failed'?'Derleme hatası':task.status}</span></div>
               {task.error&&<p>{task.error}</p>}

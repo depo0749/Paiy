@@ -204,6 +204,11 @@ jobs:
           FABRIC_CONFIG_STATUS=$(curl -sS -o /tmp/paiy-fabric-sword-response.json -w '%{http_code}' -X PUT -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-fabric-sword.json "http://localhost:4000/api/projects/$PROJECT/files")
           if [ "$FABRIC_CONFIG_STATUS" != 200 ]; then echo "Fabric sword config update failed ($FABRIC_CONFIG_STATUS): $(cat /tmp/paiy-fabric-sword-response.json)"; exit 1; fi
           echo "SMOKE: Custom sword material, damage, speed and durability saved"
+          PROJECT="$PROJECT" MOD_ROOT="$MOD_ROOT" node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-minecraft-eula-task.json",JSON.stringify({projectId:process.env.PROJECT,kind:"minecraft",payload:{operation:"test_fabric_server",modRoot:process.env.MOD_ROOT}}));'
+          EULA_TEST_STATUS=$(curl -sS -o /tmp/paiy-minecraft-eula-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-minecraft-eula-task.json http://localhost:4000/api/tasks)
+          if [ "$EULA_TEST_STATUS" != 400 ]; then echo "Minecraft server test without EULA consent must be rejected (got $EULA_TEST_STATUS): $(cat /tmp/paiy-minecraft-eula-response.json)"; exit 1; fi
+          jq -e '.error=="MINECRAFT_EULA_ACCEPTANCE_REQUIRED"' /tmp/paiy-minecraft-eula-response.json >/dev/null
+          echo "SMOKE: Minecraft test server requires explicit EULA consent"
           PROJECT="$PROJECT" MOD_ROOT="$MOD_ROOT" node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-fabric-task.json",JSON.stringify({projectId:process.env.PROJECT,kind:"minecraft",payload:{operation:"build_fabric",modRoot:process.env.MOD_ROOT}}));'
           FABRIC_TASK_STATUS=$(curl -sS -o /tmp/paiy-fabric-task-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-fabric-task.json http://localhost:4000/api/tasks)
           if [ "$FABRIC_TASK_STATUS" != 202 ]; then echo "Fabric Gradle task enqueue failed ($FABRIC_TASK_STATUS): $(cat /tmp/paiy-fabric-task-response.json)"; exit 1; fi
