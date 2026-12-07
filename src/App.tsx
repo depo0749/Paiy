@@ -3,7 +3,7 @@ import AuthGate from './AuthGate';
 const CodeEditor = lazy(() => import('./CodeEditor'));
 const LivePreview = lazy(() => import('./LivePreview'));
 const TerminalPanel = lazy(() => import('./TerminalPanel'));
-import { PLATFORMER_2D } from './gameTemplates';
+import { PLATFORMER_2D, TOPDOWN_ADVENTURE_2D } from './gameTemplates';
 import {
   Activity, Bot, Boxes, Bug, ChevronDown, CircleHelp, Code2, Command, History,
   Cpu, FolderGit2, Gamepad2, Github, Layers3, Menu, Plus, Search,
@@ -125,6 +125,7 @@ function Dashboard() {
   const [gameProjectId,setGameProjectId]=useState('');
   const [gameBusy,setGameBusy]=useState(false);
   const [gamePlayKey,setGamePlayKey]=useState(0);
+  const [gameTemplate,setGameTemplate]=useState<'platformer'|'topdown'>('platformer');
   const [gameInstruction,setGameInstruction]=useState('');
   const [gameConnectionId,setGameConnectionId]=useState('');
   const [gameAiBusy,setGameAiBusy]=useState(false);
@@ -331,7 +332,7 @@ function Dashboard() {
     }catch(e){setNotice(e instanceof Error?e.message:'GitHub push başarısız.');}
     finally{setGithubBusy(false);}
   };
-  const createGameFromTemplate=async()=>{if(!gameProjectId){setNotice('Önce bir proje seç.');return;}setGameBusy(true);try{for(const [path,content] of Object.entries(PLATFORMER_2D)){const r=await fetch(API+'/api/projects/'+gameProjectId+'/files',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({path,content})});if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||'Şablon dosyası kaydedilemedi: '+path);}}setGamePlayKey(k=>k+1);setNotice('2D platform şablonu projeye kaydedildi.');}catch(e){setNotice(e instanceof Error?e.message:'Şablon oluşturulamadı.');}finally{setGameBusy(false);}};
+  const createGameFromTemplate=async()=>{if(!gameProjectId){setNotice('Önce bir proje seç.');return;}setGameBusy(true);const template=gameTemplate==='topdown'?TOPDOWN_ADVENTURE_2D:PLATFORMER_2D;const templateName=gameTemplate==='topdown'?'Yukarıdan görünümlü macera':'2D platform';try{for(const [path,content] of Object.entries(template)){const r=await fetch(API+'/api/projects/'+gameProjectId+'/files',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({path,content})});if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||'Şablon dosyası kaydedilemedi: '+path);}}setGamePlayKey(k=>k+1);setNotice(templateName+' şablonu proje dosyalarına kaydedildi.');}catch(e){setNotice(e instanceof Error?e.message:'Şablon oluşturulamadı.');}finally{setGameBusy(false);}};
   const loadGameProposals=async(projectId:string)=>{try{const r=await fetch(API+'/api/projects/'+projectId+'/error-proposals',{credentials:'include'});const d=await r.json();if(r.ok)setGameProposals((d.proposals||[]).filter((x:AIProposal)=>x.summary.startsWith('[Oyun]')).map((x:AIProposal)=>({...x,projectId})));}catch{/* sessiz */}};
   const requestGameEdit=async()=>{if(!gameProjectId||!gameInstruction.trim()||!gameConnectionId||gameAiBusy)return;setGameAiBusy(true);try{const r=await fetch(API+'/api/projects/'+gameProjectId+'/game-edit',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction:gameInstruction.trim(),connectionId:gameConnectionId})});const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'AI önerisi oluşturulamadı.');setGameProposals(items=>[d.proposal,...items]);setGameInstruction('');setNotice('AI değişiklik önerisi hazır. İncele ve onayla.');}catch(e){setNotice(e instanceof Error?e.message:'AI önerisi oluşturulamadı.');}finally{setGameAiBusy(false);}};
   const decideGameProposal=async(proposal:AIProposal,decision:'approve'|'reject')=>{if(gameAiBusy)return;if(decision==='approve'&&!window.confirm('Bu AI değişikliği '+proposal.changes.length+' dosyaya uygulansın mı? Önceki içerik revizyon olarak korunur.'))return;setGameAiBusy(true);try{const r=await fetch(API+'/api/projects/'+proposal.projectId+'/error-proposals/'+proposal.id+'/'+decision,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();if(!r.ok){if(d.error==='PROPOSAL_STALE')setGameProposals(items=>items.map(i=>i.id===proposal.id?{...i,status:'stale'}:i));throw new Error(d.message||d.error||'Karar uygulanamadı.');}setGameProposals(items=>items.map(i=>i.id===proposal.id?{...i,status:decision==='approve'?'approved':'rejected'}:i));if(decision==='approve'){setGamePlayKey(k=>k+1);setNotice('Değişiklik uygulandı; oyun yeniden yüklendi.');}}catch(e){setNotice(e instanceof Error?e.message:'Karar uygulanamadı.');}finally{setGameAiBusy(false);}};
@@ -1218,7 +1219,8 @@ function Dashboard() {
           <div className="ide-toolbar">
             <div><b><Gamepad2 size={16}/> Game Studio</b><small>Tarayıcıda çalışan 2D oyun · Play/Test · FPS ve hata günlüğü</small></div>
             <select aria-label="Oyun projesi" value={gameProjectId} onChange={e=>setGameProjectId(e.target.value)}><option value="">Proje seç</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
-            <button className="secondary-button" disabled={gameBusy||!gameProjectId} onClick={()=>{if(window.confirm('index.html, style.css ve game.js dosyaları bu projede yazılacak/güncellenecek. Devam edilsin mi?'))createGameFromTemplate();}}>2D platform şablonu oluştur</button>
+            <select aria-label="Oyun şablonu" value={gameTemplate} onChange={e=>setGameTemplate(e.target.value as 'platformer'|'topdown')}><option value="platformer">2D Platform</option><option value="topdown">Yukarıdan Görünümlü Macera</option></select>
+            <button className="secondary-button" disabled={gameBusy||!gameProjectId} onClick={()=>{if(window.confirm('index.html, style.css ve game.js dosyaları seçili projede yazılacak/güncellenecek. Devam edilsin mi?'))createGameFromTemplate();}}>Şablon oluştur</button>
             <button className="primary-button" disabled={!gameProjectId} onClick={()=>setGamePlayKey(k=>k+1)}>Play / Test ▶</button>
             <button className="secondary-button" disabled={!gameProjectId} onClick={()=>{setIdeProjectId(gameProjectId);setIdePath('game.js');fetch(API+'/api/projects/'+gameProjectId+'/files',{credentials:'include'}).then(r=>r.json()).then(d=>{const files=(d.files||[]) as {path:string;content:string}[];setIdeFiles(files.map(f=>f.path));const f=files.find(x=>x.path==='game.js');if(f)setIdeCode(f.content);setActive('IDE Studio');});}}>Kodu IDE'de düzenle ↗</button>
           </div>
