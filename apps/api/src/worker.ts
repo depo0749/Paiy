@@ -24,7 +24,7 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
     [taskId, projectId],
   );
   if (!task.rowCount) throw new Error('TASK_NOT_FOUND');
-  if (['completed','failed','blocked','queue_error'].includes(task.rows[0].status)) {
+  if (['completed','failed','blocked','queue_error','cancelled','paused'].includes(task.rows[0].status)) {
     return { alreadyFinalized: true, status: task.rows[0].status };
   }
   if (!['ai','build','test','minecraft'].includes(task.rows[0].kind)) {

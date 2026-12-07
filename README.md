@@ -22,6 +22,8 @@ AI destekli modüler geliştirme platformu. Ortak hesap, proje, AI bağlantılar
 - IDE Studio canlı önizleme: HTML/CSS/JS projeleri kaydedilmemiş editör içeriğiyle yan panelde, `allow-scripts` sandbox iframe içinde anında görüntülenir.
 - Game Studio ilk çalışan sürüm: tarayıcıda çalışan 2D platform oyunu şablonu (HTML5 Canvas), Play/Test, FPS ölçümü ve oyun hata/log çıktısı. Unity/Godot ve 3D motorlar henüz yok.
 - Game Studio AI ile oyun geliştirme: doğal dilde istek → seçilen AI bağlantısı mevcut `html/css/js` dosyaları için tam dosya taslağı üretir → önce/sonra karşılaştırma → onayla ise yeni dosya revizyonu olarak uygulanır ve oyun otomatik yeniden yüklenir. Onaylanana kadar dosyalar değişmez; dosya değişmişse öneri `stale` olur. Uç nokta: `POST /api/projects/:id/game-edit`.
+- Görev kontrolü: sırada bekleyen görevler duraklatılabilir, devam ettirilebilir veya iptal edilebilir (`POST /api/tasks/:id/pause|resume|cancel`). Çalışmakta olan görevler şimdilik duraklatılamaz/iptal edilemez.
+- Proje yedekleri: elle yedek alma, AI değişikliği onaylanmadan önce ve geri yüklemeden önce otomatik yedek, en fazla 30 yedek/proje, 5 MB sınırı; geri yükleme dosyaları yeni revizyon olarak yazar ve yedekte olmayan dosyaları silmez (`/api/projects/:id/backups`). Yedekler veritabanında tutulur; harici nesne depolamaya henüz kopyalanmaz.
 
 ## IDE sandbox
 
@@ -39,7 +41,7 @@ Sandbox ağı kapalı olduğundan npm/pip paket indirme şu an yapılmaz. Node/P
 4. Web için proje kökünde `npm install && npm run dev` çalıştırın. Varsayılan adresler web `http://localhost:5173`, API `http://localhost:4000`.
 5. API sağlık kontrolü: `http://localhost:4000/health`.
 
-Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `002_users_and_project_ownership.sql`, `003_ai_connections.sql`, `004_project_files.sql`, `005_project_file_versions.sql`, `006_github_repo_connections.sql`, `007_ai_change_proposals.sql`, `008_task_heartbeats_logs.sql`, `009_task_checkpoints.sql`, `010_project_ai_conversations.sql` ve `011_project_artifacts.sql`. Yeni veritabanlarında başlangıç şeması güncel tabloları oluşturur.
+Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `002_users_and_project_ownership.sql`, `003_ai_connections.sql`, `004_project_files.sql`, `005_project_file_versions.sql`, `006_github_repo_connections.sql`, `007_ai_change_proposals.sql`, `008_task_heartbeats_logs.sql`, `009_task_checkpoints.sql`, `010_project_ai_conversations.sql` ve `011_project_artifacts.sql` ve `012_task_pause_cancel_and_backups.sql`. Yeni veritabanlarında başlangıç şeması güncel tabloları oluşturur.
 
 ## Henüz tamamlanmayan şartname kapsamı
 
@@ -49,7 +51,7 @@ Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `0
 - Error Center çoklu AI ile bağımsız düzeltme taslakları üretebilir; ancak ayrı Git branch/worktree üzerinde düzeltme, Git diff/merge onayı ve otomatik test/audit trail henüz yok. Onaylı taslaklar ana proje alanına revision geçmişiyle uygulanır; sonrasında test kullanıcı tarafından yeniden başlatılır.
 - Unity 3D Studio ve Game Studio'da Unity/Godot/3D motor yürütücüleri (yalnızca tarayıcı tabanlı 2D şablon vardır).
 - Minecraft tarafında NeoForge mod derleme, Paper plugin üretimi, dünya/schematic editörü, boss davranış laboratuvarı, zengin eşya üretim araçları ve grafik Minecraft istemcisi/WebRTC canlı görüntü aktarımı. Mevcut gerçek sunucu testi Fabric 26.3 için başsız protokol istemcisiyle bağlantı, spawn ve özel eşya kaydını doğrular; kullanıcının grafik oyunu açıp oynaması henüz yoktur.
-- AI ajan adımları için kalıcı checkpoint, worker heartbeat, görev logları ve başarısız görevleri yeniden kuyruğa alma uygulanmıştır. Kullanıcı tarafından pause/resume, genel görev/workspace checkpoint-restore, object storage ve otomatik yedekleme henüz yok.
+- AI ajan adımları için kalıcı checkpoint, worker heartbeat, görev logları ve başarısız görevleri yeniden kuyruğa alma uygulanmıştır. Çalışan görevleri duraklatma/iptal etme, genel workspace checkpoint-restore ve object storage henüz yok (kuyruktaki görevler için pause/resume/cancel ve proje yedekleri vardır).
  
 3D Studio henüz çalışan bir motor değildir; Game Studio yalnızca tarayıcı tabanlı 2D oyunları çalıştırır. Minecraft Studio'da Java datapack üretimi/statik doğrulama/ZIP dışa aktarma, Resource Pack üretimi/statik doğrulama/ZIP dışa aktarma, Fabric 26.3 mod projesi oluşturma/Gradle derleme/JAR indirme ve kullanıcı EULA onayıyla gerçek izole sunucu + otomatik istemci bağlantı/spawn testi çalışır. NeoForge, Paper plugin, dünya editörü ve gerçek Minecraft sunucusu/istemci testi henüz uygulanmamıştır. CI; Docker Compose, web/API derlemeleri, API testleri, Node/Python sandbox yürütmesi, datapack ve Resource Pack ZIP akışları ve gerçek Fabric Gradle build/JAR indirme akışını uçtan uca doğrular.
 

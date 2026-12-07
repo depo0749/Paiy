@@ -1,7 +1,7 @@
 import express,{type NextFunction,type Request,type Response} from 'express';
 import cors from 'cors';import cookieParser from 'cookie-parser';import jwt from 'jsonwebtoken';
 import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {PoolClient} from 'pg';
-import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,executeAIWorkflow,type AIMessage} from './ai.js';import {parseAIProposal,parseAIProposalCandidates,type AIProposalAgentCandidate} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';import {normalizeCodeEntrypoint} from './runtime-validation.js';
+import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,executeAIWorkflow,type AIMessage} from './ai.js';import {createProjectBackup,diffSnapshot} from './backups.js';import {parseAIProposal,parseAIProposalCandidates,type AIProposalAgentCandidate} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';import {normalizeCodeEntrypoint} from './runtime-validation.js';
 import {createMinecraftDatapack,buildMinecraftDatapackZip,validateMinecraftDatapack} from './minecraft-datapack.js';
 import {createFabricModProject,FABRIC_PROFILE} from './minecraft-fabric.js';
 import {createMinecraftResourcePack,validateMinecraftResourcePack,buildMinecraftResourcePackZip} from './minecraft-resource-pack.js';
@@ -257,6 +257,7 @@ app.post('/api/projects/:id/error-proposals/:proposalId/approve',async(req,res,n
     return;
    }
   }
+  await createProjectBackup(client,req.params.id,res.locals.userId,'before_approval','AI değişikliği onaylanmadan önce');
   const applied=[];
   for(const change of changes){
    const saved=await persistVersionedFile(client,req.params.id,res.locals.userId,change.path,change.after);
@@ -518,6 +519,105 @@ app.post('/api/tasks/:id/retry',async(req,res,next)=>{
   next(e);
  }
 });
+
+const taskControlQuery='SELECT t.id,t.project_id AS "projectId",t.kind,t.payload,t.status,t.attempts FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=$1 AND p.owner_id=$2 FOR UPDATE OF t';
+app.post('/api/tasks/:id/pause',async(req,res,next)=>{
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const found=await client.query(taskControlQuery,[req.params.id,res.locals.userId]);
+  if(!found.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'TASK_NOT_FOUND'});return;}
+  if(found.rows[0].status!=='queued'){await client.query('ROLLBACK');res.status(409).json({error:'TASK_NOT_PAUSABLE',message:found.rows[0].status==='running'?'Çalışmakta olan görev duraklatılamaz; iş bitince sonucu görebilirsin.':'Yalnızca sırada bekleyen görevler duraklatılabilir.'});return;}
+  await client.query("UPDATE tasks SET status='paused',updated_at=NOW() WHERE id=$1",[req.params.id]);
+  await client.query('INSERT INTO task_logs(id,task_id,level,message) VALUES($1,$2,$3,$4)',[randomUUID(),req.params.id,'info','Kullanıcı görevi duraklattı.']);
+  await client.query('COMMIT');
+  res.json({task:{id:req.params.id,status:'paused'}});
+ }catch(e){await client.query('ROLLBACK').catch(()=>undefined);next(e);}finally{client.release();}
+});
+app.post('/api/tasks/:id/resume',async(req,res,next)=>{
+ const client=await pool.connect();
+ let queued:{id:string;projectId:string;kind:string;payload:Record<string,unknown>;attempts:number}|null=null;
+ try{
+  await client.query('BEGIN');
+  const found=await client.query(taskControlQuery,[req.params.id,res.locals.userId]);
+  if(!found.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'TASK_NOT_FOUND'});return;}
+  const task=found.rows[0];
+  if(task.status!=='paused'){await client.query('ROLLBACK');res.status(409).json({error:'TASK_NOT_PAUSED',message:'Yalnızca duraklatılmış görevler devam ettirilebilir.'});return;}
+  await client.query("UPDATE tasks SET status='queued',updated_at=NOW() WHERE id=$1",[task.id]);
+  await client.query('INSERT INTO task_logs(id,task_id,level,message) VALUES($1,$2,$3,$4)',[randomUUID(),task.id,'info','Kullanıcı görevi devam ettirdi; yeniden kuyruğa alındı.']);
+  await client.query('COMMIT');
+  queued={id:task.id,projectId:task.projectId,kind:task.kind,payload:task.payload,attempts:Number(task.attempts)||0};
+ }catch(e){await client.query('ROLLBACK').catch(()=>undefined);next(e);return;}finally{client.release();}
+ if(!queued)return;
+ try{
+  await taskQueue.add(queued.kind,{taskId:queued.id,projectId:queued.projectId,payload:queued.payload},{jobId:randomUUID(),attempts:Math.min(3,Math.max(1,6-queued.attempts)),backoff:{type:'exponential',delay:2000}});
+  res.status(202).json({task:{id:queued.id,status:'queued'}});
+ }catch(e){
+  await pool.query("UPDATE tasks SET status='queue_error',error='Queue resume submission failed',updated_at=NOW() WHERE id=$1",[queued.id]);
+  next(e);
+ }
+});
+app.post('/api/tasks/:id/cancel',async(req,res,next)=>{
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const found=await client.query(taskControlQuery,[req.params.id,res.locals.userId]);
+  if(!found.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'TASK_NOT_FOUND'});return;}
+  if(!['queued','paused'].includes(found.rows[0].status)){await client.query('ROLLBACK');res.status(409).json({error:'TASK_NOT_CANCELLABLE',message:found.rows[0].status==='running'?'Çalışmakta olan görev iptal edilemez.':'Bu görev zaten sonlanmış.'});return;}
+  await client.query("UPDATE tasks SET status='cancelled',progress=progress,finished_at=NOW(),updated_at=NOW() WHERE id=$1",[req.params.id]);
+  await client.query('INSERT INTO task_logs(id,task_id,level,message) VALUES($1,$2,$3,$4)',[randomUUID(),req.params.id,'warn','Kullanıcı görevi iptal etti.']);
+  await client.query('COMMIT');
+  res.json({task:{id:req.params.id,status:'cancelled'}});
+ }catch(e){await client.query('ROLLBACK').catch(()=>undefined);next(e);}finally{client.release();}
+});
+
+app.get('/api/projects/:id/backups',async(req,res,next)=>{try{
+ const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
+ if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+ const q=await pool.query('SELECT id,reason,label,file_count AS "fileCount",total_bytes AS "totalBytes",created_at AS "createdAt" FROM project_backups WHERE project_id=$1 ORDER BY created_at DESC LIMIT 30',[req.params.id]);
+ res.json({backups:q.rows});
+}catch(e){next(e);}});
+app.post('/api/projects/:id/backups',async(req,res,next)=>{
+ const label=typeof req.body?.label==='string'?req.body.label.trim().slice(0,120):'';
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const owned=await client.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2 FOR UPDATE',[req.params.id,res.locals.userId]);
+  if(!owned.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  const rate=await client.query("SELECT COUNT(*)::int AS count FROM project_backups WHERE project_id=$1 AND reason='manual' AND created_at>NOW()-INTERVAL '1 hour'",[req.params.id]);
+  if(rate.rows[0].count>=10){await client.query('ROLLBACK');res.status(429).json({error:'BACKUP_RATE_LIMIT',message:'Saatte en fazla 10 manuel yedek alınabilir.'});return;}
+  const backup=await createProjectBackup(client,req.params.id,res.locals.userId,'manual',label);
+  await client.query('COMMIT');
+  res.status(201).json({backup});
+ }catch(e){
+  await client.query('ROLLBACK').catch(()=>undefined);
+  if(e instanceof Error&&e.message==='BACKUP_TOO_LARGE'){res.status(413).json({error:e.message,message:'Proje yedeklenemeyecek kadar büyük (5 MB sınırı).'});return;}
+  next(e);
+ }finally{client.release();}
+});
+app.post('/api/projects/:id/backups/:backupId/restore',async(req,res,next)=>{
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const owned=await client.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2 FOR UPDATE',[req.params.id,res.locals.userId]);
+  if(!owned.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  const backup=await client.query('SELECT files FROM project_backups WHERE id=$1 AND project_id=$2',[req.params.backupId,req.params.id]);
+  if(!backup.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'BACKUP_NOT_FOUND'});return;}
+  const snapshot=(backup.rows[0].files as {path:string;content:string}[]).filter(f=>typeof f.path==='string'&&typeof f.content==='string'&&normalizeProjectPath(f.path)===f.path);
+  const current=await client.query('SELECT path,content FROM project_files WHERE project_id=$1',[req.params.id]);
+  const toRestore=diffSnapshot(snapshot,new Map(current.rows.map((r:{path:string;content:string})=>[r.path,r.content] as const)));
+  await createProjectBackup(client,req.params.id,res.locals.userId,'before_restore','Geri yüklemeden önce otomatik yedek');
+  const restored=[];
+  for(const file of toRestore){const saved=await persistVersionedFile(client,req.params.id,res.locals.userId,file.path,file.content);restored.push({path:saved.path,revision:saved.revision});}
+  await client.query('COMMIT');
+  res.json({restored,unchangedCount:snapshot.length-toRestore.length});
+ }catch(e){
+  await client.query('ROLLBACK').catch(()=>undefined);
+  if(e instanceof Error&&e.message==='PROJECT_FILE_QUOTA_EXCEEDED'){res.status(413).json({error:e.message});return;}
+  next(e);
+ }finally{client.release();}
+});
+
 app.get('/api/tasks',async(req,res,next)=>{try{const q=await pool.query('SELECT t.id,t.project_id AS "projectId",p.name AS "projectName",t.kind,t.payload->>\'operation\' AS "operation",t.status,t.progress,t.heartbeat_at AS "heartbeatAt",t.started_at AS "startedAt",t.finished_at AS "finishedAt",t.result,t.error,t.attempts,t.created_at AS "createdAt",t.updated_at AS "updatedAt" FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 ORDER BY t.created_at DESC LIMIT 100',[res.locals.userId]);res.json({tasks:q.rows});}catch(e){next(e);}});
 app.get('/api/tasks/:id',async(req,res,next)=>{try{const q=await pool.query('SELECT t.id,t.project_id AS "projectId",t.kind,t.status,t.progress,t.heartbeat_at AS "heartbeatAt",t.started_at AS "startedAt",t.finished_at AS "finishedAt",t.payload,t.result,t.error,t.created_at AS "createdAt",t.updated_at AS "updatedAt" FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=$1 AND p.owner_id=$2',[req.params.id,res.locals.userId]);if(!q.rowCount){res.status(404).json({error:'TASK_NOT_FOUND'});return;}res.json({task:q.rows[0]});}catch(e){next(e);}});
 app.get('/api/tasks/:id/artifacts/:artifactId',async(req,res,next)=>{try{
