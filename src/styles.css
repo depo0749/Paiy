@@ -325,3 +325,13 @@
 .minecraft-test-checks .passed{color:#bde8c8;background:#13271b;border:1px solid #31553b}
 .minecraft-test-checks .failed{color:#f0b2b5;background:#29191d;border:1px solid #62343b}
 @media(max-width:560px){.minecraft-test-checks{grid-template-columns:1fr}}
+
+.ide-preview-column{flex:0 0 42%;min-width:300px;display:flex;flex-direction:column;border-left:1px solid rgba(255,255,255,.08)}
+.live-preview{display:flex;flex-direction:column;height:100%;min-height:320px}
+.live-preview-bar{display:flex;align-items:center;gap:10px;padding:8px 12px;font-size:12px}
+.live-preview-bar small{flex:1;opacity:.7}
+.live-preview-frame{flex:1;width:100%;min-height:300px;border:0;background:#fff;border-radius:6px}
+.live-preview-log{max-height:110px;overflow:auto;margin:6px 0 0;padding:8px 12px;font-size:12px;opacity:.85;white-space:pre-wrap}
+.game-workspace{display:flex;flex-direction:column;gap:12px;height:100%}
+.game-workspace .live-preview{flex:1}
+.ide-body.with-preview{grid-template-columns:170px minmax(0,1fr) minmax(300px,42%)}

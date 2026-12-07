@@ -1,6 +1,8 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import AuthGate from './AuthGate';
 const CodeEditor = lazy(() => import('./CodeEditor'));
+const LivePreview = lazy(() => import('./LivePreview'));
+import { PLATFORMER_2D } from './gameTemplates';
 import {
   Activity, Bot, Boxes, Bug, ChevronDown, CircleHelp, Code2, Command, History,
   Cpu, FolderGit2, Gamepad2, Github, Layers3, Menu, Plus, Search,
@@ -40,6 +42,10 @@ function editorLanguage(path:string):string{
 
 function Dashboard() {
   const [active, setActive] = useState<Studio>('Genel Bakış');
+  const [idePreviewOpen,setIdePreviewOpen]=useState(false);
+  const [gameProjectId,setGameProjectId]=useState('');
+  const [gameBusy,setGameBusy]=useState(false);
+  const [gamePlayKey,setGamePlayKey]=useState(0);
   const [search, setSearch] = useState('');
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([{role:'assistant',content:'Merhaba! Projenin hedefini anlat; birlikte görev planı hazırlayalım.'}]);
@@ -232,6 +238,7 @@ function Dashboard() {
     }catch(e){setNotice(e instanceof Error?e.message:'GitHub push başarısız.');}
     finally{setGithubBusy(false);}
   };
+  const createGameFromTemplate=async()=>{if(!gameProjectId){setNotice('Önce bir proje seç.');return;}setGameBusy(true);try{for(const [path,content] of Object.entries(PLATFORMER_2D)){const r=await fetch(API+'/api/projects/'+gameProjectId+'/files',{method:'PUT',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({path,content})});if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||'Şablon dosyası kaydedilemedi: '+path);}}setGamePlayKey(k=>k+1);setNotice('2D platform şablonu projeye kaydedildi.');}catch(e){setNotice(e instanceof Error?e.message:'Şablon oluşturulamadı.');}finally{setGameBusy(false);}};
   const saveIdeFile=async()=>{
     if(!ideProjectId){setNotice('Önce bir proje oluşturmalısın.');return false;}
     if(!idePath.trim()){setNotice('Dosya yolunu yazmalısın.');return false;}
@@ -646,11 +653,13 @@ function Dashboard() {
             <button className="secondary-button" onClick={()=>{const path=window.prompt('Yeni dosya yolu','src/main.js');if(path)setIdePath(path);}}>Yeni dosya</button>
             <button className="secondary-button" onClick={()=>saveIdeFile().catch(e=>setNotice(e.message))}>Kaydet</button>
             <button className="secondary-button" onClick={()=>{setIdeVersionsOpen(v=>!v);refreshIdeVersions();}}><History size={14}/> Geçmiş ({ideVersions.length})</button>
+            <button className="secondary-button" onClick={()=>setIdePreviewOpen(v=>!v)}>{idePreviewOpen?'Önizlemeyi kapat':'Canlı önizleme'}</button>
             <button className="primary-button" disabled={ideBusy||!ideProjectId} onClick={runIdeCode}><Terminal size={15}/>{ideBusy?'Kuyruğa gönderiliyor':'Çalıştır ▶'}</button>
           </div>
-          <div className="ide-body">
+          <div className={"ide-body"+(idePreviewOpen?" with-preview":"")}>
             <div className="ide-explorer"><b>PROJE DOSYALARI</b>{ideFiles.length?ideFiles.map(path=><button key={path} className={path===idePath?'active-file':''} onClick={()=>{setIdePath(path);fetch(API+'/api/projects/'+ideProjectId+'/files',{credentials:'include'}).then(r=>r.json()).then(d=>{const file=(d.files||[]).find((x:{path:string})=>x.path===path);if(file)setIdeCode(file.content);});}}>{path}</button>):<small>Henüz kayıtlı dosya yok</small>}</div>
             <div className="ide-editor-column"><div className="ide-filebar"><span>{idePath}</span><span>{editorLanguage(idePath)} · Ctrl+S Kaydet · Ctrl+Enter Çalıştır</span></div><Suspense fallback={<div className="ide-editor-loading">Kod editörü yükleniyor…</div>}><CodeEditor path={ideProjectId+'/'+idePath} language={editorLanguage(idePath)} value={ideCode} onChange={setIdeCode} onSave={()=>saveIdeFile().catch(e=>setNotice(e.message))} onRun={()=>runIdeCode().catch(e=>setNotice(e.message))}/></Suspense><div className="ide-terminal"><div><b><Terminal size={13}/> ÇALIŞTIRMA ÇIKTISI</b><small>{ideTaskId?'Görev '+ideTaskId.slice(0,8):'Beklemede'}</small></div><pre>{ideOutput}</pre></div>{ideVersionsOpen&&<div className="ide-version-list"><div><b><History size={13}/> DOSYA GEÇMİŞİ</b><small>{ideHistoryBusy?'Yükleniyor…':ideVersions.length+' kayıt'}</small></div>{ideVersions.length?ideVersions.map(version=><div className="ide-version-row" key={version.revision}><span><b>Rev. {version.revision}</b><small>{new Date(version.createdAt).toLocaleString('tr-TR')} {version.createdBy?'· '+version.createdBy:''}</small></span><button className="secondary-button" disabled={ideHistoryBusy} onClick={()=>restoreIdeVersion(version.revision)}><RotateCcw size={12}/> Geri yükle</button></div>):<small className="ide-no-versions">Bu dosya için sürüm kaydı yok.</small>}</div>}</div>
+            {idePreviewOpen&&ideProjectId&&<div className="ide-preview-column"><Suspense fallback={<div className="ide-editor-loading">Önizleme yükleniyor…</div>}><LivePreview api={API} projectId={ideProjectId} entry={ideFiles.includes('index.html')?'index.html':(idePath.endsWith('.html')?idePath:'index.html')} overrides={{[idePath]:ideCode}}/></Suspense></div>}
           </div>
           <div className="ide-safety">Her çalıştırma yeni konteynerde yapılır · Ağ erişimi kapalı · 20 sn zaman sınırı · 256 MB bellek · Proje ana makineye mount edilmez</div>
         </section>}
@@ -806,11 +815,16 @@ function Dashboard() {
             <small>Bu doğrulama gerçek Minecraft istemcisini açmaz. Oyunda yükleme, oynama, boss/eşya davranışı ve performans testi için ayrı sunucu/istemci worker bağlantısı gereklidir.</small>
           </div>
         </section>}
-        {active==='Game Studio'&&<section className="studio-placeholder">
-          <div className="studio-placeholder-header"><span className="studio-placeholder-icon"><Gamepad2 size={21}/></span><div><b>Oyun motoru ve Play/Test önizlemesi henüz bağlı değil</b><small>Game Studio · 2D / 3D game creation</small></div><span className="executor-state">HAZIR DEĞİL</span></div>
-          <p>Henüz Godot/Unity tabanlı sahne editörü, oyun şablonları, girdi simülasyonu veya tarayıcıda anlık Play/Test oynatıcısı bulunmuyor.</p>
-          <div className="studio-placeholder-grid"><div><b>Ortak platform şu anda hazır</b><small>Proje dosyası saklama, sürüm geçmişi, AI sağlayıcıları, uzaktan görev ve log takibi</small></div><div><b>Bağlanması gereken motor bileşenleri</b><small>Godot/Unity proje adaptörü, scene/object editörü, build worker, input bridge ve oyun telemetrisi</small></div></div>
-          <button className="secondary-button" onClick={()=>setActive('IDE Studio')}>Mevcut IDE Studio'da kod geliştir <span>↗</span></button>
+        {active==='Game Studio'&&<section className="game-workspace">
+          <div className="ide-toolbar">
+            <div><b><Gamepad2 size={16}/> Game Studio</b><small>Tarayıcıda çalışan 2D oyun · Play/Test · FPS ve hata günlüğü</small></div>
+            <select aria-label="Oyun projesi" value={gameProjectId} onChange={e=>setGameProjectId(e.target.value)}><option value="">Proje seç</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+            <button className="secondary-button" disabled={gameBusy||!gameProjectId} onClick={()=>{if(window.confirm('index.html, style.css ve game.js dosyaları bu projede yazılacak/güncellenecek. Devam edilsin mi?'))createGameFromTemplate();}}>2D platform şablonu oluştur</button>
+            <button className="primary-button" disabled={!gameProjectId} onClick={()=>setGamePlayKey(k=>k+1)}>Play / Test ▶</button>
+            <button className="secondary-button" disabled={!gameProjectId} onClick={()=>{setIdeProjectId(gameProjectId);setIdePath('game.js');fetch(API+'/api/projects/'+gameProjectId+'/files',{credentials:'include'}).then(r=>r.json()).then(d=>{const files=(d.files||[]) as {path:string;content:string}[];setIdeFiles(files.map(f=>f.path));const f=files.find(x=>x.path==='game.js');if(f)setIdeCode(f.content);setActive('IDE Studio');});}}>Kodu IDE'de düzenle ↗</button>
+          </div>
+          {gameProjectId?<Suspense fallback={<div className="ide-editor-loading">Oyun yükleniyor…</div>}><LivePreview api={API} projectId={gameProjectId} entry="index.html" refreshKey={gamePlayKey} telemetry/></Suspense>:<div className="project-hub-empty"><b>Bir proje seç</b><small>Şablonu oluşturduktan sonra oyun burada anında oynanır. Oyun izole bir sandbox iframe içinde çalışır.</small></div>}
+          <div className="ide-safety">Şu an: tarayıcı tabanlı 2D oyunlar (HTML5 Canvas/JS). Unity/Godot motor yürütücüleri ve 3D henüz yok.</div>
         </section>}
         <section className="architecture-note"><div className="note-icon"><ShieldCheck size={19}/></div><div><b>Çalışma alanı · Proje yönetimi etkin</b><p>Hesap ve proje kayıtları sunucuda. AI bağlantıları ve izole Node/Python kod çalıştırma etkin; diğer stüdyo motorları aşamalı olarak eklenecek.</p></div><span className="version">v0.1.0</span></section>
         <section className="section"><div className="section-title"><div><h2>Geliştirme stüdyoları</h2><p>İhtiyacına uygun çalışma ortamını seç.</p></div><span>{filtered.length} STÜDYO</span></div>
