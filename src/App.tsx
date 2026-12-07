@@ -393,6 +393,76 @@ function Dashboard() {
     }catch(e){setNotice(e instanceof Error?e.message:'ZIP indirilemedi.');}
     finally{setMinecraftBusy(false);}
   };
+  const createMinecraftMapProject=async()=>{
+    if(minecraftBusy)return;
+    if(!minecraftProjectId){setNotice('Önce Minecraft için bir proje seç.');return;}
+    let palette:Record<string,string>;
+    try{
+      const parsed=JSON.parse(minecraftMapPalette);
+      if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Error('Palet JSON nesnesi olmalı.');
+      palette=parsed as Record<string,string>;
+    }catch(e){setNotice(e instanceof Error?'Blok paleti JSON hatası: '+e.message:'Blok paleti geçersiz.');return;}
+    setMinecraftBusy(true);
+    try{
+      const r=await fetch(API+'/api/projects/'+minecraftProjectId+'/minecraft/map',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        name:minecraftMapName,namespace:minecraftMapNamespace,description:minecraftMapDescription,
+        targetVersion:minecraftTargetVersion,dataPackFormat:minecraftDataPackFormat,
+        layers:minecraftMapLayers,palette,
+      })});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.message||d.error||'Minecraft haritası oluşturulamadı.');
+      setMinecraftMapRoot(d.packRoot);setMinecraftMapFiles(d.files||[]);setMinecraftMapManifest(d.manifest||null);
+      setNotice('Katmanlı harita planı kaydedildi. '+d.manifest.width+'×'+d.manifest.depth+'×'+d.manifest.layerCount+' hücre; '+d.buildCommands+' yerleştirme komutu üretildi.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Minecraft haritası oluşturulamadı.');}
+    finally{setMinecraftBusy(false);}
+  };
+  const validateMinecraftMapProject=async()=>{
+    if(minecraftBusy)return;
+    if(!minecraftProjectId||!minecraftMapRoot){setNotice('Önce bir katmanlı harita planı oluştur.');return;}
+    setMinecraftBusy(true);
+    try{
+      const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        projectId:minecraftProjectId,kind:'minecraft',payload:{operation:'validate_map',packRoot:minecraftMapRoot}
+      })});
+      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Harita doğrulaması başlatılamadı.');
+      const project=projects.find(item=>item.id===minecraftProjectId);
+      setMinecraftMapTaskId(d.task.id);setSelectedTaskId(d.task.id);
+      setCloudTasks(tasks=>[{id:d.task.id,projectId:minecraftProjectId,projectName:project?.name||'Proje',kind:'minecraft',operation:'validate_map',status:'queued',createdAt:new Date().toISOString()},...tasks]);
+      setNotice('Harita planı güvenli komutlar ve katman sınırları açısından worker kuyruğuna alındı.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Harita doğrulaması başlatılamadı.');}
+    finally{setMinecraftBusy(false);}
+  };
+  const testMinecraftMapInGame=async()=>{
+    if(minecraftBusy)return;
+    if(!minecraftProjectId||!minecraftMapRoot){setNotice('Önce bir harita planı oluştur.');return;}
+    if(!minecraftEulaAccepted){setNotice('Gerçek Minecraft test sunucusu için EULA onayı gereklidir.');return;}
+    const activeTest=cloudTasks.find(task=>task.id===minecraftMapTestTaskId&&['queued','running'].includes(task.status));
+    if(activeTest){setNotice('Bu haritanın gerçek oyun testi zaten devam ediyor.');return;}
+    setMinecraftBusy(true);
+    try{
+      const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        projectId:minecraftProjectId,kind:'minecraft',payload:{operation:'test_map',packRoot:minecraftMapRoot,eulaAccepted:true}
+      })});
+      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Gerçek Minecraft harita testi başlatılamadı.');
+      const project=projects.find(item=>item.id===minecraftProjectId);
+      setMinecraftMapTestTaskId(d.task.id);setSelectedTaskId(d.task.id);
+      setCloudTasks(tasks=>[{id:d.task.id,projectId:minecraftProjectId,projectName:project?.name||'Proje',kind:'minecraft',operation:'test_map',status:'queued',createdAt:new Date().toISOString()},...tasks]);
+      setNotice('Harita geçici Minecraft dünyasına aktarılacak. Test istemcisi harita fonksiyonunu çalıştırıp hedef bloğu okuyacak.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Gerçek Minecraft harita testi başlatılamadı.');}
+    finally{setMinecraftBusy(false);}
+  };
+  const downloadMinecraftMapZip=async()=>{
+    if(!minecraftProjectId||!minecraftMapRoot){setNotice('Önce indirilecek bir harita planı oluştur.');return;}
+    setMinecraftBusy(true);
+    try{
+      const r=await fetch(API+'/api/projects/'+minecraftProjectId+'/minecraft/map/export?packRoot='+encodeURIComponent(minecraftMapRoot),{credentials:'include'});
+      if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.message||d.error||'Harita ZIP dosyası hazırlanamadı.');}
+      const blob=await r.blob();const url=URL.createObjectURL(blob);const anchor=document.createElement('a');
+      anchor.href=url;anchor.download=minecraftMapRoot.split('/').pop()+'.zip';document.body.appendChild(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(url);
+      setNotice('Harita datapack ZIP dosyası hazırlandı.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Harita ZIP indirilemedi.');}
+    finally{setMinecraftBusy(false);}
+  };
   const createMinecraftFabricProject=async()=>{
     if(minecraftBusy)return;
     if(!minecraftProjectId){setNotice('Önce Minecraft için bir proje seç.');return;}
