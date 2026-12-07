@@ -98,7 +98,7 @@ export async function executeFabricModBuild(files: SandboxFile[]): Promise<Fabri
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       Image: image,
-      User: '0:0',
+      User: '65534:65534',
       WorkingDir: '/workspace',
       Entrypoint: ['/bin/sh', '-lc'],
       Cmd: ['sleep 900'],
@@ -142,7 +142,7 @@ export async function executeFabricModBuild(files: SandboxFile[]): Promise<Fabri
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        User: '0:0',
+        User: '65534:65534',
         WorkingDir: '/workspace',
         AttachStdout: true,
         AttachStderr: true,
@@ -151,8 +151,8 @@ export async function executeFabricModBuild(files: SandboxFile[]): Promise<Fabri
           '/bin/sh', '-lc',
           'mkdir -p /tmp/paiy-workspace /tmp/paiy-home /tmp/paiy-gradle-home && ' +
           'cp -R /workspace/. /tmp/paiy-workspace/ && ' +
-          'chown -R 65534:65534 /tmp/paiy-workspace /tmp/paiy-home /tmp/paiy-gradle-home && ' +
-          'chmod -R u+rwX /tmp/paiy-workspace',
+          'chmod -R u+rwX /tmp/paiy-workspace && ' +
+          'chmod 700 /tmp/paiy-home /tmp/paiy-gradle-home',
         ],
       }),
     });
