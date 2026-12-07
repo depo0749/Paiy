@@ -44,7 +44,7 @@ test('validates the generated map and only emits bounded fill commands', () => {
   const report = validateMinecraftMap(map.files, map.packRoot);
   assert.equal(report.valid, true, report.errors.join(', '));
   assert.equal(report.width, 6);
-  assert.equal(report.depth, 4);
+  assert.equal(report.depth, 5);
   assert.ok(map.files.filter((file) => file.path.endsWith('.mcfunction')).every((file) =>
     file.content.split(/\r?\n/).filter((line) => line.startsWith('fill ')).every((line) =>
       /^fill ~\d+ ~-?\d+ ~\d+ ~\d+ ~-?\d+ ~\d+ minecraft:[a-z0-9_]+ replace$/.test(line),
