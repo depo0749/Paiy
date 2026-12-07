@@ -79,10 +79,11 @@ export default function MinecraftVoxelPreview({layersText,palette,selectedLayer,
       <rect width={viewWidth} height={viewHeight} rx="10" fill="url(#minecraftVoxelSky)"/>
       {floorCells.map(cell=>{
         const p=[project(cell.x,0,cell.z),project(cell.x+1,0,cell.z),project(cell.x+1,0,cell.z+1),project(cell.x,0,cell.z+1)];
-        return <polygon key={'floor-'+cell.x+'-'+cell.z} points={polygon(p)} fill="#71849b" fillOpacity=".035" stroke="#8fa4bd" strokeOpacity=".19" strokeWidth=".7" onClick={()=>onCellSelect(cell)} style={{cursor:'crosshair'}}/>;
+        return <polygon key={'floor-'+cell.x+'-'+cell.z} points={polygon(p)} fill="#71849b" fillOpacity=".035" stroke="#8fa4bd" strokeOpacity=".19" strokeWidth=".7" role="button" tabIndex={0} aria-label={'Boş harita hücresi X '+cell.x+', Z '+cell.z+' seç'} onClick={()=>onCellSelect(cell)} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onCellSelect(cell);}}} style={{cursor:'crosshair'}}/>
       })}
       {blocks.map(block=>{
-        const base=blockColor(palette[block.symbol]||'');
+        const blockId=palette[block.symbol];
+        const base=blockColor(typeof blockId==='string'?blockId:'');
         const northWest=[project(block.x,block.y+1,block.z),project(block.x+1,block.y+1,block.z),project(block.x+1,block.y+1,block.z+1),project(block.x,block.y+1,block.z+1)];
         const east=[project(block.x+1,block.y,block.z),project(block.x+1,block.y,block.z+1),project(block.x+1,block.y+1,block.z+1),project(block.x+1,block.y+1,block.z)];
         const south=[project(block.x,block.y,block.z+1),project(block.x+1,block.y,block.z+1),project(block.x+1,block.y+1,block.z+1),project(block.x,block.y+1,block.z+1)];
