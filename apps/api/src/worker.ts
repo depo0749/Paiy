@@ -7,6 +7,7 @@ import type { AIWorkflowMode } from './ai-workflow-policy.js';
 import { executeSandbox } from './sandbox.js';
 import { appendConversationMessage } from './conversations.js';
 import { validateMinecraftDatapack } from './minecraft-datapack.js';
+import { validateMinecraftMap } from './minecraft-map.js';
 import { prepareManagedFabricBuild } from './minecraft-fabric.js';
 import { executeFabricModBuild } from './fabric-build-executor.js';
 import { validateMinecraftResourcePack } from './minecraft-resource-pack.js';
@@ -113,6 +114,28 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
         await writeTaskLog(taskId,report.valid?'info':'error',report.valid
           ? 'Datapack doğrulaması başarılı; '+report.checkedFiles+' dosya denetlendi.'
           : 'Datapack doğrulaması '+report.errors.length+' hata ile tamamlandı.');
+        for(const warning of report.warnings)await writeTaskLog(taskId,'warn',warning);
+        return report;
+      }
+
+      if (payload.operation === 'validate_map' && typeof payload.packRoot === 'string') {
+        const packRoot = payload.packRoot;
+        const prefix = packRoot + '/';
+        await pool.query('UPDATE tasks SET progress=15,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+        await writeTaskLog(taskId,'info','Minecraft harita katmanları, sınırlar, blok paleti ve güvenli fill komutları denetleniyor.');
+        const workspace = await pool.query(
+          'SELECT path,content FROM project_files WHERE project_id=$1 AND left(path,char_length($2))=$2 ORDER BY path LIMIT 300',
+          [projectId,prefix],
+        );
+        const report = validateMinecraftMap(workspace.rows, packRoot);
+        const status = report.valid ? 'completed' : 'failed';
+        await pool.query(
+          'UPDATE tasks SET status=$1,result=$2,error=$3,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$4',
+          [status,JSON.stringify(report),report.valid?null:'MINECRAFT_MAP_VALIDATION_FAILED',taskId],
+        );
+        await writeTaskLog(taskId,report.valid?'info':'error',report.valid
+          ? 'Harita planı geçerli; '+report.buildCommands+' yerleştirme ve '+report.clearCommands+' temizleme komutu denetlendi.'
+          : 'Harita planı '+report.errors.length+' hata ile tamamlandı.');
         for(const warning of report.warnings)await writeTaskLog(taskId,'warn',warning);
         return report;
       }
