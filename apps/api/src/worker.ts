@@ -29,7 +29,7 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
   if (['completed','failed','blocked','queue_error','cancelled','paused'].includes(task.rows[0].status)) {
     return { alreadyFinalized: true, status: task.rows[0].status };
   }
-  if (!['ai','build','test','minecraft'].includes(task.rows[0].kind)) {
+  if (!['ai','build','test','minecraft','unity'].includes(task.rows[0].kind)) {
     const reason = 'EXECUTOR_NOT_CONFIGURED:' + task.rows[0].kind;
     const blocked = await pool.query(
       "UPDATE tasks SET status='blocked',error=$1,progress=100,finished_at=NOW(),heartbeat_at=NOW(),updated_at=NOW() WHERE id=$2 AND status='queued' RETURNING id",
