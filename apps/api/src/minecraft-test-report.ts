@@ -4,6 +4,8 @@ export type MinecraftClientReport = {
   username?: string;
   dimension?: string;
   customItemRegistered?: boolean;
+  mapBlockName?: string;
+  mapBlockVerified?: boolean;
   error?: string;
   kickReason?: string;
 };
@@ -15,6 +17,9 @@ export type MinecraftServerTestReport = {
   loaderVersion: string;
   fabricApiVersion: string;
   modId: string;
+  mapBlockVerified: boolean;
+  mapBlockName: string | null;
+  mapExpectedBlock: string | null;
   serverStarted: boolean;
   modLoaded: boolean;
   clientInstalled: boolean;
@@ -42,7 +47,8 @@ export function parseMinecraftClientReport(output: string): MinecraftClientRepor
 }
 
 export function summarizeMinecraftServerTest(input: {
-  modId: string;
+  modId?: string | null;
+  mapProbe?: { block: string };
   serverLogs: string;
   clientLogs: string;
   clientInstalled: boolean;
@@ -51,19 +57,25 @@ export function summarizeMinecraftServerTest(input: {
 }): MinecraftServerTestReport {
   const client = parseMinecraftClientReport(input.clientLogs);
   const serverStarted = /Done \([^)]+\)! For help, type "help"/i.test(input.serverLogs);
-  const modLoaded = input.serverLogs.includes(input.modId + ' initialized for Minecraft 26.3');
+  const requiresMod = typeof input.modId === 'string' && input.modId.length > 0;
+  const modLoaded = !requiresMod || input.serverLogs.includes(input.modId + ' initialized for Minecraft 26.3');
   const clientConnected = client?.loggedIn === true;
   const clientSpawned = client?.spawned === true;
-  const customItemRegistered = client?.customItemRegistered === true;
+  const customItemRegistered = requiresMod && client?.customItemRegistered === true;
+  const mapBlockVerified = input.mapProbe
+    ? client?.mapBlockVerified === true && client?.mapBlockName === input.mapProbe.block.split(':').pop()
+    : false;
   const passed = serverStarted && modLoaded && input.clientInstalled &&
-    clientConnected && clientSpawned && customItemRegistered && input.clientExitCode === 0;
+    clientConnected && clientSpawned && (input.mapProbe ? mapBlockVerified : customItemRegistered) &&
+    input.clientExitCode === 0;
   const errors: string[] = [];
   if (!serverStarted) errors.push('MINECRAFT_SERVER_NOT_READY');
   if (!modLoaded) errors.push('FABRIC_MOD_INITIALIZER_NOT_SEEN');
   if (!input.clientInstalled) errors.push('MINECRAFT_TEST_CLIENT_NOT_INSTALLED');
   if (!clientConnected) errors.push('MINECRAFT_TEST_CLIENT_LOGIN_FAILED');
   if (!clientSpawned) errors.push('MINECRAFT_TEST_CLIENT_DID_NOT_SPAWN');
-  if (!customItemRegistered) errors.push('MINECRAFT_CUSTOM_ITEM_NOT_REGISTERED');
+  if (requiresMod && !customItemRegistered) errors.push('MINECRAFT_CUSTOM_ITEM_NOT_REGISTERED');
+  if (input.mapProbe && !mapBlockVerified) errors.push('MINECRAFT_MAP_BLOCK_NOT_VERIFIED');
   if (input.clientExitCode !== 0) errors.push('MINECRAFT_TEST_CLIENT_EXIT_' + String(input.clientExitCode));
   if (!client && !errors.length) errors.push('MINECRAFT_TEST_CLIENT_REPORT_MISSING');
   return {
@@ -72,7 +84,10 @@ export function summarizeMinecraftServerTest(input: {
     minecraftVersion: '26.3',
     loaderVersion: '0.20.1',
     fabricApiVersion: '0.169.0+26.3',
-    modId: input.modId,
+    modId: input.modId ?? '',
+    mapBlockVerified,
+    mapBlockName: client?.mapBlockName ?? null,
+    mapExpectedBlock: input.mapProbe?.block ?? null,
     serverStarted,
     modLoaded,
     clientInstalled: input.clientInstalled,
