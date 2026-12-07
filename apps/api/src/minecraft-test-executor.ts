@@ -12,10 +12,17 @@ const clientInstallTimeoutMs = 6 * 60_000;
 const clientConnectTimeoutMs = 90_000;
 const outputLimit = 120 * 1024;
 
+export type MinecraftMapTestInput = {
+  folder: string;
+  functionId: string;
+  files: Array<{ path: string; content: string }>;
+  probe: { x: number; y: number; z: number; block: string };
+};
 export type MinecraftServerTestInput = {
   taskId: string;
-  modId: string;
-  modJar: Buffer;
+  modId?: string;
+  modJar?: Buffer;
+  datapack?: MinecraftMapTestInput;
   eulaAccepted: boolean;
 };
 
@@ -34,8 +41,8 @@ function assertJar(bytes: Buffer, label: string, maximumBytes: number): void {
   }
 }
 
-function buildClientScript(): string {
-  return [
+function buildClientScript(mapMode: boolean): string {
+  const script = [
     "'use strict';",
     "const mineflayer = require('@wp2508/mineflayer');",
     "const expectedItem = process.env.PAIY_EXPECTED_ITEM || '';",
@@ -68,16 +75,31 @@ function buildClientScript(): string {
     "  result.username = String(bot.username || 'PaiyTest');",
     "  const itemNames = Object.keys((bot.registry && bot.registry.itemsByName) || {});",
     "  const bareItemName = expectedItem.split(':').pop() || expectedItem;",
-    "  result.customItemRegistered = itemNames.includes(expectedItem) || itemNames.includes(bareItemName) || itemNames.some((name) => name.endsWith(':paiy_sword'));",
+    "  result.customItemRegistered = Boolean(expectedItem) && (itemNames.includes(expectedItem) || itemNames.includes(bareItemName) || itemNames.some((name) => name.endsWith(':paiy_sword')));",
     "  try { bot.chat('paiy-integration-client-ready'); } catch {}",
-    "  setTimeout(() => { try { bot.quit(); } catch { finish(0); } }, 2500);",
+    ...(mapMode ? [
+      "  bot.chat('/reload');",
+      "  setTimeout(() => {",
+      "    bot.chat('/function ' + process.env.PAIY_MAP_FUNCTION);",
+      "    setTimeout(() => {",
+      "      const origin = bot.entity.position.floored();",
+      "      const target = origin.offset(Number(process.env.PAIY_MAP_X), Number(process.env.PAIY_MAP_Y), Number(process.env.PAIY_MAP_Z));",
+      "      const block = bot.blockAt(target);",
+      "      result.mapBlockName = String(block && block.name || 'unknown');",
+      "      result.mapBlockVerified = result.mapBlockName === String(process.env.PAIY_MAP_BLOCK || '').split(':').pop();",
+      "      try { bot.quit(); } catch { finish(result.mapBlockVerified ? 0 : 1, result.error); }",
+      "    }, 3500);",
+      "  }, 2500);",
+    ] : [
+      "  setTimeout(() => { try { bot.quit(); } catch { finish(0); } }, 2500);",
+    ]),
     "});",
     "bot.on('kicked', (reason) => { result.kickReason = String(reason).slice(0, 500); });",
     "bot.on('error', (error) => { result.error = String(error && error.message || error).slice(0, 500); });",
-    "bot.once('end', () => finish(result.spawned ? 0 : 1, result.error));",
-  ].join('\n');
+    "bot.once('end', () => finish(result.spawned && (!process.env.PAIY_MAP_FUNCTION || result.mapBlockVerified) ? 0 : 1, result.error));",
+  ];
+  return script.join('\n');
 }
-
 function engineUrl(): string {
   return config.SANDBOX_DOCKER_HOST.replace(/\/$/, '') + apiPrefix;
 }
