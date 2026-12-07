@@ -156,6 +156,40 @@ jobs:
           unzip -Z1 /tmp/paiy-datapack.zip | grep -qx 'pack.mcmeta'
           unzip -Z1 /tmp/paiy-datapack.zip | grep -qx 'data/paiy_ci/function/hello.mcfunction'
           echo "SMOKE: Minecraft datapack ZIP export passed"
+          node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-fabric-project.json",JSON.stringify({name:"Paiy CI Fabric Mod",modId:"paiy_ci_mod",description:"Fabric Gradle integration test"}));'
+          FABRIC_STATUS=$(curl -sS -o /tmp/paiy-fabric-project-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-fabric-project.json "http://localhost:4000/api/projects/$PROJECT/minecraft/fabric")
+          if [ "$FABRIC_STATUS" != 201 ]; then echo "Fabric project creation failed ($FABRIC_STATUS): $(cat /tmp/paiy-fabric-project-response.json)"; exit 1; fi
+          MOD_ROOT=$(jq -r '.modRoot' /tmp/paiy-fabric-project-response.json)
+          if [ "$MOD_ROOT" != "minecraft/fabric/paiy_ci_mod" ]; then echo "Unexpected Fabric mod root: $MOD_ROOT"; exit 1; fi
+          echo "SMOKE: Fabric 26.3 project scaffold saved"
+          PROJECT="$PROJECT" MOD_ROOT="$MOD_ROOT" node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-fabric-task.json",JSON.stringify({projectId:process.env.PROJECT,kind:"minecraft",payload:{operation:"build_fabric",modRoot:process.env.MOD_ROOT}}));'
+          FABRIC_TASK_STATUS=$(curl -sS -o /tmp/paiy-fabric-task-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-fabric-task.json http://localhost:4000/api/tasks)
+          if [ "$FABRIC_TASK_STATUS" != 202 ]; then echo "Fabric Gradle task enqueue failed ($FABRIC_TASK_STATUS): $(cat /tmp/paiy-fabric-task-response.json)"; exit 1; fi
+          TASK=$(jq -r '.task.id' /tmp/paiy-fabric-task-response.json)
+          echo "SMOKE: Fabric Gradle build queued $TASK"
+          STATUS=queued
+          for attempt in $(seq 1 480); do
+            LIST_STATUS=$(curl -sS -o /tmp/paiy-task-list.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt http://localhost:4000/api/tasks)
+            if [ "$LIST_STATUS" != 200 ]; then echo "Fabric task poll failed ($LIST_STATUS): $(cat /tmp/paiy-task-list.json)"; exit 1; fi
+            STATUS=$(jq -r --arg id "$TASK" '[.tasks[] | select(.id==$id) | .status][0] // "missing"' /tmp/paiy-task-list.json)
+            [ "$STATUS" = "completed" ] && break
+            [ "$STATUS" = "failed" ] && break
+            sleep 2
+          done
+          if [ "$STATUS" != "completed" ]; then
+            curl -sS -b /tmp/paiy-ci-cookies.txt "http://localhost:4000/api/tasks/$TASK" -o /tmp/paiy-fabric-task-detail.json || true
+            curl -sS -b /tmp/paiy-ci-cookies.txt "http://localhost:4000/api/tasks/$TASK/logs" -o /tmp/paiy-fabric-task-logs.json || true
+            echo "Fabric Gradle build did not complete (status=$STATUS). Task: $(cat /tmp/paiy-fabric-task-detail.json 2>/dev/null || true). Logs: $(cat /tmp/paiy-fabric-task-logs.json 2>/dev/null || true)"
+            exit 1
+          fi
+          ARTIFACT_ID=$(jq -r --arg id "$TASK" '[.tasks[] | select(.id==$id) | .result.artifact.id][0] // empty' /tmp/paiy-task-list.json)
+          if [ -z "$ARTIFACT_ID" ] || [ "$ARTIFACT_ID" = "null" ]; then echo "Fabric artifact ID missing: $(cat /tmp/paiy-task-list.json)"; exit 1; fi
+          curl -fsS -b /tmp/paiy-ci-cookies.txt "http://localhost:4000/api/tasks/$TASK/artifacts/$ARTIFACT_ID" -o /tmp/paiy-ci-fabric.jar
+          unzip -t /tmp/paiy-ci-fabric.jar >/tmp/paiy-fabric-jar-test.txt
+          unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'fabric.mod.json'
+          unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'com/paiy/mods/paiy_ci_mod/PaiyMod.class'
+          unzip -p /tmp/paiy-ci-fabric.jar fabric.mod.json | jq -e '.id=="paiy_ci_mod" and .depends.minecraft=="~26.3" and .depends.java==">=25"' >/dev/null
+          echo "SMOKE: Fabric Gradle build produced and downloaded a valid JAR"
       - name: Build web app
         run: |
           npm install
