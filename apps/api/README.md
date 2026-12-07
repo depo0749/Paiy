@@ -3,7 +3,7 @@
 Copy root .env.example to .env, set strong JWT/database secrets, then run docker compose up --build.
 The API and worker run from the same compiled Node 26 image. Source code is compiled into `dist/` during the image build; runtime containers do not install npm packages or mount the repository. Rebuild after backend code changes with `docker compose up --build api worker`.
 
-For an existing database, apply migrations `002` through `010` in numeric order. Migration `005` adds file revision history, `006` adds GitHub repository links, `007` adds approval-gated AI proposals, `008` adds task progress/heartbeat/logs, `009` adds AI checkpoints, and `010` adds persistent per-project AI conversation history. Fresh databases receive the current init schema.
+For an existing database, apply migrations `002` through `011` in numeric order. Migration `005` adds file revision history, `006` adds GitHub repository links, `007` adds approval-gated AI proposals, `008` adds task progress/heartbeat/logs, `009` adds AI checkpoints, `010` adds persistent per-project AI conversation history, and `011` adds binary project build artifacts. Fresh databases receive the current init schema.
 
 ## Authentication
 - POST /api/auth/register: { "email", "password", "displayName" } (password min 10 chars)
@@ -19,7 +19,7 @@ All other /api routes require a session. Project listing/creation and task acces
 - POST /api/projects: { "name": "My project", "description": "" }
 - POST /api/tasks: { "projectId": "<uuid>", "kind": "build", "payload": {} }
 - GET /api/tasks/:id
-The Redis/BullMQ worker retains retries and stalled-job recovery. Duplicate deliveries use an atomic database claim, so only one worker can execute a task at a time; a running task may be reclaimed only after its heartbeat is stale. Manual retry is restricted to failed tasks, capped at six total attempts and ten manual retries per account per hour. AI background tasks use a single attempt to avoid duplicate paid provider requests; code builds/tests use bounded retries. Unity and Game tasks have no executor yet and are marked `blocked` without retry loops. Minecraft currently supports only the `validate_datapack` operation described below; other Minecraft mod, server and client operations are not implemented. AI tasks use the selected owner's encrypted provider connection. Build/test tasks execute multi-file JavaScript (Node 22) or Python 3.12 projects in short-lived isolated containers. Minecraft datapack validation runs in the same persistent BullMQ worker, so it continues after the browser or desktop client closes.
+The Redis/BullMQ worker retains retries and stalled-job recovery. Duplicate deliveries use an atomic database claim, so only one worker can execute a task at a time; a running task may be reclaimed only after its heartbeat is stale. Manual retry is restricted to failed tasks, capped at six total attempts and ten manual retries per account per hour. AI background tasks use a single attempt to avoid duplicate paid provider requests; code builds/tests use bounded retries. Unity and Game tasks have no executor yet and are marked `blocked` without retry loops. Minecraft supports `validate_datapack` and `build_fabric` operations; NeoForge, Paper, server and client operations are not implemented. AI tasks use the selected owner's encrypted provider connection. Build/test tasks execute multi-file JavaScript (Node 22) or Python 3.12 projects in short-lived isolated containers. Minecraft datapack validation runs in the same persistent BullMQ worker, so it continues after the browser or desktop client closes.
 - GET /api/projects/:id/chat: load the project's last 200 persisted chat messages.
 - POST /api/projects/:id/chat/messages: { "role": "user|assistant", "content": "...", "connectionId": "optional owned AI connection UUID" } saves a project chat message. Project chat is shared across the user's devices; queued AI task prompts and completed AI results are linked to the same conversation.
 - GET /api/projects/:id/files: list the owner's project source files.
@@ -32,6 +32,17 @@ Code execution is time-limited to 20 seconds, with 256 MiB memory, one CPU, 64 p
 
 The execution adapter supports multi-file Node/Python workspaces and local imports. The IDE includes a locally bundled Monaco editor with language syntax highlighting and Ctrl+S / Ctrl+Enter shortcuts. It does not download npm/pip packages (sandbox networking is disabled) and is not yet a full multi-language toolchain, interactive terminal, debugger, Git workspace or web preview. This is not production-ready: separate the sandbox engine onto a dedicated host/VM, verify cgroup enforcement, add audit logs, output streaming, stronger sandboxing (e.g. gVisor/Firecracker), secret management and operational monitoring before public launch.
 
+## Minecraft Studio: managed Fabric 26.3 mod build
+
+- POST /api/projects/:id/minecraft/fabric with { "name": "Paiy Adventure", "modId": "paiy_adventure", "description": "Adventure mod" } creates a versioned project tree under `minecraft/fabric/paiy_adventure`.
+- The current managed profile is Minecraft Java 26.3, Java 25, Fabric Loader 0.20.1, Fabric Loom 1.19-SNAPSHOT and Fabric API 0.169.0+26.3.
+- POST /api/tasks with { "projectId": "<uuid>", "kind": "minecraft", "payload": { "operation": "build_fabric", "modRoot": "minecraft/fabric/paiy_adventure" } } queues a persistent Gradle build.
+- A successful task result contains an `artifact` object. Download the binary JAR using GET /api/tasks/:id/artifacts/:artifactId. Artifacts are stored in the project artifact table, separate from text source files.
+- The builder uses the pinned `gradle:9.9.3-jdk25-noble` image. It creates a temporary resource-limited container and fetches Gradle/Fabric dependencies. To avoid executing arbitrary project build code, the managed build replaces project Gradle scripts with server-owned settings/build files and copies only Java source files and resources. Project `build.gradle`, `buildSrc`, custom Gradle init scripts and annotation processors are not run.
+- The managed build compiles and packages the mod; it does not launch Minecraft, execute the mod, run user tests or connect to a Minecraft test world. The produced JAR still requires a compatible Fabric client/server to verify in-game behavior.
+
+The Gradle build container needs outbound access to dependency repositories. User Java source is compiled with annotation processing disabled and is not run by this build task. This is a bounded first build adapter, not the final isolated game test server requested by the specification.
+
 ## Minecraft Studio: Java datapack workflow
 
 The first Minecraft vertical slice supports **Minecraft Java datapacks only**. It does not launch a Minecraft server or game client and does not claim in-game behavioral validation.
@@ -42,7 +53,7 @@ The first Minecraft vertical slice supports **Minecraft Java datapacks only**. I
 - GET /api/projects/:id/minecraft/datapack/export?packRoot=datapacks%2Fpaiy_adventure_datapack returns a ZIP only after server-side validation succeeds. The ZIP has pack.mcmeta at its root so it can be installed as a data pack.
 - Validation checks pack metadata/format range, JSON syntax, function tag values and references to namespaced functions, path safety and slash-prefixed mcfunction commands.
 
-The validation is static. It does not prove that every command is compatible with the selected Minecraft release and does not load the pack in a real world. The following remain separate work: Fabric/NeoForge mod compilation, plugin/resource-pack pipelines, schematic/world editing, NPC/boss/item behavior and isolated Minecraft server plus compatible client testing with logs and performance capture.
+The datapack validation is static. It does not prove that every command is compatible with the selected Minecraft release and does not load the pack in a real world. The following remain separate work: NeoForge mod compilation, Paper plugin/resource-pack pipelines, schematic/world editing, NPC/boss/item behavior and isolated Minecraft server plus compatible client testing with logs and performance capture. Fabric 26.3 Java source compilation and JAR packaging are implemented separately, but the resulting mod is not yet launched in a real game client/server.
 
 The CI workflow creates a datapack, queues the persistent validation task, checks the completed result, downloads the ZIP and tests the archive contents. This is an API/worker integration test, not a real game-client test.
 
