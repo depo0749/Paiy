@@ -212,6 +212,19 @@ export function validateFabricModProject(files: FabricProjectFile[], modRoot: st
   const metadataPath = prefix + 'src/main/resources/fabric.mod.json';
   const metadataText = byPath.get(metadataPath);
   if (!metadataText) {
+    const otherMetadata = files.find((file) =>
+      /^minecraft\/fabric\/[a-z][a-z0-9_]{0,63}\/src\/main\/resources\/fabric\.mod\.json$/.test(file.path)
+    );
+    if (otherMetadata) {
+      try {
+        const other = JSON.parse(otherMetadata.content) as Record<string, unknown>;
+        if (typeof other.id === 'string' && other.id !== modRoot.slice('minecraft/fabric/'.length)) {
+          return { valid: false, modRoot, modId: other.id, javaFiles: 0, resourceFiles: 0, errors: ['FABRIC_MOD_ID_ROOT_MISMATCH'], warnings };
+        }
+      } catch {
+        // The selected root has no metadata; malformed metadata in another root is not its metadata.
+      }
+    }
     return { valid: false, modRoot, javaFiles: 0, resourceFiles: 0, errors: ['FABRIC_MOD_METADATA_MISSING'], warnings };
   }
 
