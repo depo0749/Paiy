@@ -307,3 +307,10 @@
 .minecraft-resource-assets{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
 .minecraft-resource-assets span{padding:7px 8px;border:1px solid #2c3546;border-radius:6px;background:#0c121d;color:#adb8ca;font:8px 'SFMono-Regular',Consolas,monospace;overflow-wrap:anywhere}
 @media(max-width:560px){.minecraft-resource-assets{grid-template-columns:1fr}}
+
+
+.minecraft-fabric-weapon-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:3px 0}
+.minecraft-fabric-weapon-grid>label{display:flex;flex-direction:column;gap:5px;color:#8e98ac;font-size:9px;min-width:0}
+.minecraft-fabric-weapon-grid>label>select,.minecraft-fabric-weapon-grid>label>input{height:33px;width:100%;min-width:0;padding:0 9px;border:1px solid #30384a;border-radius:6px;background:#0c111b;color:#e2e6ef;font:10px 'DM Sans'}
+.minecraft-fabric-weapon-grid>label>small{font-size:8px;color:#657189}
+@media(max-width:560px){.minecraft-fabric-weapon-grid{grid-template-columns:1fr}}

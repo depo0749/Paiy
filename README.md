@@ -16,7 +16,7 @@ AI destekli modüler geliştirme platformu. Ortak hesap, proje, AI bağlantılar
 - Error Center'da başarısız görevleri analiz etme, mevcut küçük kaynak dosyalar için onay bekleyen AI değişiklik taslağı oluşturma, önce/sonra karşılaştırma ve onaylı değişiklikleri yeni dosya revizyonları olarak uygulama.
 - Minecraft Studio Java datapack iş akışı: sürüm/format seçimi, `pack.mcmeta` ve örnek `load` / `tick` / `hello` fonksiyonları üretimi, proje revizyonlarına kaydetme, kalıcı worker üzerinde statik doğrulama ve ZIP dışa aktarma.
 - Minecraft Studio Resource Pack iş akışı: Minecraft Java 26.3 / format 97.1 `pack.mcmeta`, item modeli, dil dosyası, ortak 16×16 PNG texture, kalıcı doğrulama ve kök dizinde `pack.mcmeta` olan ZIP dışa aktarma.
-- Minecraft Studio Fabric 26.3 mod akışı: Java 25 başlangıç projesi, kayıtlı özel Paiy kılıcı, savaş sekmesi, item modeli/çevirisi ve 16×16 PNG texture, izole JDK 25/Gradle 9.9.3 worker derlemesi ve JAR artifact indirme.
+- Minecraft Studio Fabric 26.3 mod akışı: Java 25 başlangıç projesi, yapılandırılabilir özel Paiy kılıcı (malzeme, saldırı hasarı/hızı, isteğe bağlı dayanıklılık), savaş sekmesi, item modeli/çevirisi ve 16×16 PNG texture, izole JDK 25/Gradle 9.9.3 worker derlemesi ve JAR artifact indirme.
 
 ## IDE sandbox
 

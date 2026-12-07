@@ -198,6 +198,10 @@ const fabricModInputSchema=z.object({
  name:z.string().trim().min(1).max(80),
  modId:z.string().trim().regex(/^[a-z][a-z0-9_]{0,63}$/),
  description:z.string().trim().min(1).max(256),
+ swordMaterial:z.enum(['WOOD','STONE','COPPER','IRON','GOLD','DIAMOND','NETHERITE']).optional(),
+ swordAttackDamage:z.number().min(0).max(20).optional(),
+ swordAttackSpeed:z.number().min(-4).max(4).optional(),
+ swordDurability:z.number().int().min(1).max(100000).optional(),
 });
 app.post('/api/projects/:id/minecraft/fabric',async(req,res,next)=>{
  const parsed=fabricModInputSchema.safeParse(req.body);

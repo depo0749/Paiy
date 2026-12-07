@@ -76,6 +76,10 @@ function Dashboard() {
   const [minecraftFabricName,setMinecraftFabricName]=useState('Paiy Macera Modu');
   const [minecraftFabricModId,setMinecraftFabricModId]=useState('paiy_adventure');
   const [minecraftFabricDescription,setMinecraftFabricDescription]=useState('Paiy ile oluşturulan Minecraft Java Fabric modu');
+  const [minecraftFabricSwordMaterial,setMinecraftFabricSwordMaterial]=useState<'WOOD'|'STONE'|'COPPER'|'IRON'|'GOLD'|'DIAMOND'|'NETHERITE'>('DIAMOND');
+  const [minecraftFabricSwordAttackDamage,setMinecraftFabricSwordAttackDamage]=useState(3);
+  const [minecraftFabricSwordAttackSpeed,setMinecraftFabricSwordAttackSpeed]=useState(-2.4);
+  const [minecraftFabricSwordDurability,setMinecraftFabricSwordDurability]=useState('');
   const [minecraftFabricRoot,setMinecraftFabricRoot]=useState('');
   const [minecraftFabricFiles,setMinecraftFabricFiles]=useState<string[]>([]);
   const [minecraftFabricTaskId,setMinecraftFabricTaskId]=useState('');
@@ -341,7 +345,10 @@ function Dashboard() {
     setMinecraftBusy(true);
     try{
       const r=await fetch(API+'/api/projects/'+minecraftProjectId+'/minecraft/fabric',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-        name:minecraftFabricName,modId:minecraftFabricModId.toLowerCase(),description:minecraftFabricDescription
+        name:minecraftFabricName,modId:minecraftFabricModId.toLowerCase(),description:minecraftFabricDescription,
+        swordMaterial:minecraftFabricSwordMaterial,swordAttackDamage:minecraftFabricSwordAttackDamage,
+        swordAttackSpeed:minecraftFabricSwordAttackSpeed,
+        ...(minecraftFabricSwordDurability.trim()?{swordDurability:Number(minecraftFabricSwordDurability)}:{})
       })});
       const d=await r.json();
       if(!r.ok)throw new Error(d.message||d.error||'Fabric mod projesi oluşturulamadı.');
@@ -673,11 +680,19 @@ function Dashboard() {
                 <label>Mod adı<input value={minecraftFabricName} onChange={e=>setMinecraftFabricName(e.target.value)} maxLength={80} placeholder="Paiy Macera Modu"/></label>
                 <label>Mod ID<input value={minecraftFabricModId} onChange={e=>setMinecraftFabricModId(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g,''))} maxLength={64} placeholder="paiy_adventure"/></label>
                 <label>Açıklama<input value={minecraftFabricDescription} onChange={e=>setMinecraftFabricDescription(e.target.value)} maxLength={256}/></label>
+                <div className="minecraft-fabric-weapon-grid">
+                  <label>Kılıç malzemesi<select value={minecraftFabricSwordMaterial} onChange={e=>setMinecraftFabricSwordMaterial(e.target.value as 'WOOD'|'STONE'|'COPPER'|'IRON'|'GOLD'|'DIAMOND'|'NETHERITE')}>
+                    <option value="WOOD">Ahşap</option><option value="STONE">Taş</option><option value="COPPER">Bakır</option><option value="IRON">Demir</option><option value="GOLD">Altın</option><option value="DIAMOND">Elmas</option><option value="NETHERITE">Netherit</option>
+                  </select></label>
+                  <label>Ek saldırı hasarı<input type="number" min="0" max="20" step="0.1" value={minecraftFabricSwordAttackDamage} onChange={e=>setMinecraftFabricSwordAttackDamage(Number(e.target.value))}/></label>
+                  <label>Saldırı hızı<input type="number" min="-4" max="4" step="0.1" value={minecraftFabricSwordAttackSpeed} onChange={e=>setMinecraftFabricSwordAttackSpeed(Number(e.target.value))}/></label>
+                  <label>Dayanıklılık <small>(boş = malzeme varsayılanı)</small><input type="number" min="1" max="100000" step="1" value={minecraftFabricSwordDurability} onChange={e=>setMinecraftFabricSwordDurability(e.target.value)} placeholder="Örn. 2500"/></label>
+                </div>
                 <div className="minecraft-fabric-actions">
                   <button className="secondary-button" disabled={minecraftBusy||!minecraftProjectId} onClick={createMinecraftFabricProject}><Plus size={13}/> Fabric projesi oluştur</button>
                   <button className="primary-button" disabled={minecraftBusy||!minecraftProjectId||!minecraftFabricRoot||!!cloudTasks.find(task=>task.id===minecraftFabricTaskId&&['queued','running'].includes(task.status))} onClick={buildMinecraftFabricMod}><Terminal size={13}/>{cloudTasks.find(task=>task.id===minecraftFabricTaskId&&['queued','running'].includes(task.status))?'Derleniyor…':'Gradle ile JAR oluştur'}</button>
                 </div>
-                <small className="minecraft-hint">Sunucu build'i sabit Fabric/Loom yapılandırması kullanır; proje build.gradle, buildSrc ve annotation processor kodlarını çalıştırmaz.</small>
+                <small className="minecraft-hint">Kılıç ayarları <code>src/main/resources/paiy/fabric-sword.json</code> dosyasına kaydedilir. Sonraki Gradle build bu dosyadan kayıt kodunu yeniden üretir. Proje build.gradle, buildSrc ve annotation processor kodları yürütülmez.</small>
               </div>
               <div className="minecraft-fabric-files">
                 {minecraftFabricRoot?<><div className="minecraft-pack-root"><small>AKTİF FABRIC MOD</small><b>{minecraftFabricRoot}</b></div>
