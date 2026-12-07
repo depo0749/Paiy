@@ -240,6 +240,17 @@ jobs:
         run: |
           npm install
           npm run build
+          MAIN_BUNDLE_BYTES=$(find dist/assets -maxdepth 1 -type f -name 'index-*.js' -printf '%s\\n' | sort -nr | head -n 1)
+          EDITOR_BUNDLE=$(find dist/assets -maxdepth 1 -type f -name 'CodeEditor-*.js' -print -quit)
+          if [ -z "$MAIN_BUNDLE_BYTES" ] || [ -z "$EDITOR_BUNDLE" ]; then
+            echo "Expected separate app and lazy IDE editor bundles were not generated."
+            exit 1
+          fi
+          if [ "$MAIN_BUNDLE_BYTES" -ge 524288 ]; then
+            echo "Main JavaScript bundle must stay below 512 KiB; got $MAIN_BUNDLE_BYTES bytes."
+            exit 1
+          fi
+          echo "Web bundle split verified: main=$MAIN_BUNDLE_BYTES bytes; IDE editor is lazy-loaded."
       - name: Build API and worker
         working-directory: apps/api
         run: |
