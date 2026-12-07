@@ -7,6 +7,8 @@ import type { AIWorkflowMode } from './ai-workflow-policy.js';
 import { executeSandbox } from './sandbox.js';
 import { appendConversationMessage } from './conversations.js';
 import { validateMinecraftDatapack } from './minecraft-datapack.js';
+import { prepareManagedFabricBuild } from './minecraft-fabric.js';
+import { executeFabricModBuild } from './fabric-build-executor.js';
 
 type TaskData = { taskId: string; projectId: string; payload: Record<string, unknown> };
 type LogLevel = 'info' | 'warn' | 'error';
@@ -97,20 +99,89 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
     }
 
     if (task.rows[0].kind === 'minecraft') {
-      if (payload.operation !== 'validate_datapack' || typeof payload.packRoot !== 'string') throw new Error('INVALID_MINECRAFT_VALIDATION_TASK');
-      const packRoot = payload.packRoot;
-      await pool.query('UPDATE tasks SET progress=15,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
-      await writeTaskLog(taskId,'info','Minecraft datapack dosyaları ve metadata denetleniyor.');
-      const workspace = await pool.query('SELECT path,content FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 300',[projectId]);
-      const report = validateMinecraftDatapack(workspace.rows, packRoot);
-      const status = report.valid ? 'completed' : 'failed';
-      await pool.query('UPDATE tasks SET status=$1,result=$2,error=$3,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$4',
-        [status,JSON.stringify(report),report.valid?null:'MINECRAFT_DATAPACK_VALIDATION_FAILED',taskId]);
-      await writeTaskLog(taskId,report.valid?'info':'error',report.valid
-        ? 'Datapack doğrulaması başarılı; '+report.checkedFiles+' dosya denetlendi.'
-        : 'Datapack doğrulaması '+report.errors.length+' hata ile tamamlandı.');
-      for(const warning of report.warnings)await writeTaskLog(taskId,'warn',warning);
-      return report;
+      if (payload.operation === 'validate_datapack' && typeof payload.packRoot === 'string') {
+        const packRoot = payload.packRoot;
+        await pool.query('UPDATE tasks SET progress=15,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+        await writeTaskLog(taskId,'info','Minecraft datapack dosyaları ve metadata denetleniyor.');
+        const workspace = await pool.query('SELECT path,content FROM project_files WHERE project_id=$1 ORDER BY path LIMIT 300',[projectId]);
+        const report = validateMinecraftDatapack(workspace.rows, packRoot);
+        const status = report.valid ? 'completed' : 'failed';
+        await pool.query('UPDATE tasks SET status=$1,result=$2,error=$3,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$4',
+          [status,JSON.stringify(report),report.valid?null:'MINECRAFT_DATAPACK_VALIDATION_FAILED',taskId]);
+        await writeTaskLog(taskId,report.valid?'info':'error',report.valid
+          ? 'Datapack doğrulaması başarılı; '+report.checkedFiles+' dosya denetlendi.'
+          : 'Datapack doğrulaması '+report.errors.length+' hata ile tamamlandı.');
+        for(const warning of report.warnings)await writeTaskLog(taskId,'warn',warning);
+        return report;
+      }
+
+      if (payload.operation === 'build_fabric' && typeof payload.modRoot === 'string') {
+        const modRoot = payload.modRoot;
+        const prefix = modRoot + '/';
+        await pool.query('UPDATE tasks SET progress=5,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+        await writeTaskLog(taskId,'info','Fabric proje dosyaları ve mod metadata denetleniyor.');
+        const workspace = await pool.query(
+          'SELECT path,content FROM project_files WHERE project_id=$1 AND left(path,char_length($2))=$2 ORDER BY path LIMIT 300',
+          [projectId,prefix],
+        );
+        if (!workspace.rowCount) throw new Error('FABRIC_PROJECT_NOT_FOUND');
+        const prepared = prepareManagedFabricBuild(workspace.rows, modRoot);
+        await pool.query('UPDATE tasks SET progress=15,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+        await writeTaskLog(taskId,'info',
+          'Fabric '+prepared.metadata.modId+' derlemesi başlatılıyor: Minecraft '+prepared.metadata.modRoot+' · Java 25 · Gradle 9.9.3.');
+        await writeTaskLog(taskId,'info',
+          'Güvenli managed build: sunucu sabit Gradle scriptleri kullanıyor; proje build.gradle/buildSrc ve annotation processor dosyaları yürütülmüyor.');
+        const build = await executeFabricModBuild(prepared.files);
+        const resultBase = {
+          runtime: 'java',
+          exitCode: build.exitCode,
+          durationMs: build.durationMs,
+          stdout: build.output,
+          stderr: '',
+          minecraftVersion: '26.3',
+          javaVersion: 25,
+        };
+        if (build.exitCode !== 0 || !build.artifact || !build.fileName || !build.sha256) {
+          const failure = { ...resultBase, artifact: null };
+          await pool.query(
+            "UPDATE tasks SET status='failed',result=$1,error=$2,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$3",
+            [JSON.stringify(failure),'FABRIC_GRADLE_BUILD_FAILED',taskId],
+          );
+          await writeTaskLog(taskId,'error','Fabric Gradle derlemesi başarısız oldu. Derleme çıktısını Error Center / Görev Yöneticisi üzerinden incele.');
+          return failure;
+        }
+
+        const artifactId = randomUUID();
+        const artifactSize = build.artifact.length;
+        const artifact = {
+          id: artifactId,
+          fileName: build.fileName,
+          sizeBytes: artifactSize,
+          sha256: build.sha256,
+        };
+        const result = { ...resultBase, artifact };
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            'INSERT INTO project_artifacts(id,project_id,task_id,file_name,content_type,size_bytes,sha256,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+            [artifactId,projectId,taskId,build.fileName,'application/java-archive',artifactSize,build.sha256,build.artifact],
+          );
+          await client.query(
+            "UPDATE tasks SET status='completed',result=$1,error=NULL,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$2",
+            [JSON.stringify(result),taskId],
+          );
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK').catch(()=>undefined);
+          throw error;
+        } finally {
+          client.release();
+        }
+        await writeTaskLog(taskId,'info','Fabric derlemesi başarılı; '+build.fileName+' ('+artifactSize+' byte) artifact olarak kaydedildi.');
+        return result;
+      }
+      throw new Error('INVALID_MINECRAFT_TASK_OPERATION');
     }
 
     if (task.rows[0].kind === 'build' || task.rows[0].kind === 'test') {
