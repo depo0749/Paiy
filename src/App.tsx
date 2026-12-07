@@ -419,6 +419,7 @@ function Dashboard() {
   const selectedUnityObject=unityObjects.find(object=>object.id===unitySelectedObjectId)||null;
   const updateUnityObject=(id:string,patch:Partial<UnitySceneObject>)=>{
     setUnityObjects(items=>items.map(item=>item.id===id?{...item,...patch}:item));
+    setUnitySceneRoot('');setUnitySceneFiles([]);setUnityValidationTaskId('');
   };
   const updateUnityVector=(id:string,key:'position'|'rotation'|'scale',axis:'x'|'y'|'z',value:number)=>{
     setUnityObjects(items=>items.map(item=>item.id===id?{...item,[key]:{...item[key],[axis]:value}}:item));
@@ -437,6 +438,7 @@ function Dashboard() {
     };
     const next:UnitySceneObject={id,name,primitive,position:{x:0,y:primitive==='Light'?4:0,z:0},rotation:{x:0,y:0,z:0},...defaults[primitive]};
     setUnityObjects(items=>[...items,next]);setUnitySelectedObjectId(id);
+    setUnitySceneRoot('');setUnitySceneFiles([]);setUnityValidationTaskId('');
   };
   const saveUnitySceneProject=async()=>{
     if(unityBusy)return;
@@ -947,8 +949,8 @@ function Dashboard() {
                 <option value="">Proje seç</option>{projects.map(project=><option value={project.id} key={project.id}>{project.name}</option>)}
               </select>
             </label>
-            <label>Sahne kimliği<input value={unitySceneSlug} onChange={e=>setUnitySceneSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,48))} maxLength={48}/></label>
-            <label>Sahne adı<input value={unitySceneName} onChange={e=>setUnitySceneName(e.target.value)} maxLength={64}/></label>
+            <label>Sahne kimliği<input value={unitySceneSlug} onChange={e=>{setUnitySceneSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,48));setUnitySceneRoot('');setUnitySceneFiles([]);setUnityValidationTaskId('');}} maxLength={48}/></label>
+            <label>Sahne adı<input value={unitySceneName} onChange={e=>{setUnitySceneName(e.target.value);setUnitySceneRoot('');setUnitySceneFiles([]);setUnityValidationTaskId('');}} maxLength={64}/></label>
           </div>
           <div className="unity-toolbar">
             <div className="unity-toolbar-group">
@@ -976,7 +978,7 @@ function Dashboard() {
                 <span>{object.name}</span><small>{object.primitive}</small>
               </button>)}
               {unityObjects.length===0&&<small className="unity-empty-hint">Sahne boş. Yukarıdan bir GameObject ekle.</small>}
-              <div className="unity-hierarchy-foot"><small>Seçili nesne: {selectedUnityObject?.name||'—'}</small><button className="secondary-button" disabled={!selectedUnityObject} onClick={()=>{if(selectedUnityObject){setUnityObjects(items=>items.filter(item=>item.id!==selectedUnityObject.id));setUnitySelectedObjectId('');}}}><Trash2 size={12}/> Sil</button></div>
+              <div className="unity-hierarchy-foot"><small>Seçili nesne: {selectedUnityObject?.name||'—'}</small><button className="secondary-button" disabled={!selectedUnityObject} onClick={()=>{if(selectedUnityObject){setUnityObjects(items=>items.filter(item=>item.id!==selectedUnityObject.id));setUnitySelectedObjectId('');setUnitySceneRoot('');setUnitySceneFiles([]);setUnityValidationTaskId('');}}}><Trash2 size={12}/> Sil</button></div>
             </aside>
             <main className="unity-scene-view">
               <div className="unity-pane-title"><b>SCENE VIEW</b><span>ORTHOGRAPHIC · GRID</span><label>Orbit <input type="range" min="15" max="75" value={unityViewAngle} onChange={e=>setUnityViewAngle(Number(e.target.value))}/></label></div>
