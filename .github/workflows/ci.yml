@@ -196,6 +196,10 @@ jobs:
           MOD_ROOT=$(jq -r '.modRoot' /tmp/paiy-fabric-project-response.json)
           if [ "$MOD_ROOT" != "minecraft/fabric/paiy_ci_mod" ]; then echo "Unexpected Fabric mod root: $MOD_ROOT"; exit 1; fi
           echo "SMOKE: Fabric 26.3 project scaffold saved"
+          PROJECT="$PROJECT" MOD_ROOT="$MOD_ROOT" node -e 'const fs=require("node:fs");const config={item:"paiy_sword",swordMaterial:"NETHERITE",swordAttackDamage:5.5,swordAttackSpeed:-2.1,swordDurability:2500};fs.writeFileSync("/tmp/paiy-fabric-sword.json",JSON.stringify({path:process.env.MOD_ROOT+"/src/main/resources/paiy/fabric-sword.json",content:JSON.stringify(config,null,2)+"\\n"}));'
+          FABRIC_CONFIG_STATUS=$(curl -sS -o /tmp/paiy-fabric-sword-response.json -w '%{http_code}' -X PUT -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-fabric-sword.json "http://localhost:4000/api/projects/$PROJECT/files")
+          if [ "$FABRIC_CONFIG_STATUS" != 200 ]; then echo "Fabric sword config update failed ($FABRIC_CONFIG_STATUS): $(cat /tmp/paiy-fabric-sword-response.json)"; exit 1; fi
+          echo "SMOKE: Custom sword material, damage, speed and durability saved"
           PROJECT="$PROJECT" MOD_ROOT="$MOD_ROOT" node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-fabric-task.json",JSON.stringify({projectId:process.env.PROJECT,kind:"minecraft",payload:{operation:"build_fabric",modRoot:process.env.MOD_ROOT}}));'
           FABRIC_TASK_STATUS=$(curl -sS -o /tmp/paiy-fabric-task-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-fabric-task.json http://localhost:4000/api/tasks)
           if [ "$FABRIC_TASK_STATUS" != 202 ]; then echo "Fabric Gradle task enqueue failed ($FABRIC_TASK_STATUS): $(cat /tmp/paiy-fabric-task-response.json)"; exit 1; fi
@@ -224,6 +228,7 @@ jobs:
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'com/paiy/mods/paiy_ci_mod/PaiyMod.class'
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'com/paiy/mods/paiy_ci_mod/PaiyItems.class'
           unzip -p /tmp/paiy-ci-fabric.jar fabric.mod.json | jq -e '.id=="paiy_ci_mod" and .depends.minecraft=="~26.3" and .depends.java==">=25"' >/dev/null
+          unzip -p /tmp/paiy-ci-fabric.jar paiy/fabric-sword.json | jq -e '.swordMaterial=="NETHERITE" and .swordAttackDamage==5.5 and .swordAttackSpeed==-2.1 and .swordDurability==2500' >/dev/null
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'assets/paiy_ci_mod/items/paiy_sword.json'
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'assets/paiy_ci_mod/models/item/paiy_sword.json'
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'assets/paiy_ci_mod/lang/en_us.json'

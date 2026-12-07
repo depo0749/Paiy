@@ -101,10 +101,10 @@ test('managed build replaces user Gradle scripts and only includes Java sources/
   assert.ok(prepared.files.some((file) => file.path === 'build.gradle' && file.content.includes('net.fabricmc.fabric-loom')));
   assert.ok(prepared.files.find((file) => file.path === 'build.gradle')!.content.includes('options.compilerArgs.add("-proc:none")'));
   const configured = createFabricModProject({ ...options, swordMaterial: 'IRON', swordAttackDamage: 4.25, swordAttackSpeed: -2.3, swordDurability: 1400 });
-  const edited = configured.files.map((file) => file.path.endsWith('/PaiyItems.java')
+  const editedConfigured = configured.files.map((file) => file.path.endsWith('/PaiyItems.java')
     ? { ...file, content: "throw new Error('must be regenerated from Paiy config');" }
     : file);
-  const preparedConfigured = prepareManagedFabricBuild(edited, configured.modRoot);
+  const preparedConfigured = prepareManagedFabricBuild(editedConfigured, configured.modRoot);
   const generatedSword = preparedConfigured.files.find((file) => file.path === 'src/main/java/com/paiy/mods/paiy_adventure/PaiyItems.java');
   assert.ok(generatedSword);
   assert.ok(generatedSword!.content.includes('ToolMaterial.IRON'));
