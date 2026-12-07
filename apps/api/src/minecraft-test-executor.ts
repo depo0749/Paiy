@@ -215,6 +215,13 @@ async function containerLogs(id: string, tail = 250): Promise<string> {
   return readLimited(response, outputLimit);
 }
 
+type ContainerState = {
+  State?: { Running?: boolean; Status?: string; ExitCode?: number };
+  NetworkSettings?: {
+    Networks?: Record<string, { IPAddress?: string }>;
+  };
+};
+
 async function inspectContainer(id: string): Promise<ContainerState> {
   return await (await dockerRequest('/containers/' + encodeURIComponent(id) + '/json', {}, 15_000)).json() as ContainerState;
 }
