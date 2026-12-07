@@ -1,14 +1,28 @@
 import { normalizeProjectPath } from './project-files.js';
 
 export type FabricProjectFile = { path: string; content: string };
-export type FabricProjectOptions = { name: string; modId: string; description: string };
+export type SwordMaterial = 'WOOD' | 'STONE' | 'COPPER' | 'IRON' | 'GOLD' | 'DIAMOND' | 'NETHERITE';
+export type FabricSwordOptions = {
+  swordMaterial: SwordMaterial;
+  swordAttackDamage: number;
+  swordAttackSpeed: number;
+  swordDurability: number | null;
+};
+export type FabricProjectOptions = {
+  name: string; modId: string; description: string;
+  swordMaterial?: SwordMaterial;
+  swordAttackDamage?: number;
+  swordAttackSpeed?: number;
+  swordDurability?: number;
+};
 export type FabricModMetadata = {
   modId: string; name: string; description: string; version: string; entrypoint: string; modRoot: string;
+  sword: FabricSwordOptions;
 };
 export type FabricValidationReport = {
   valid: boolean; modRoot: string; modId?: string; name?: string; description?: string;
   version?: string; entrypoint?: string; javaFiles: number; resourceFiles: number;
-  errors: string[]; warnings: string[];
+  errors: string[]; warnings: string[]; sword?: FabricSwordOptions;
 };
 
 export const FABRIC_PROFILE = {
@@ -26,6 +40,22 @@ const modIdPattern = /^[a-z][a-z0-9_]{0,63}$/;
 const modRootPattern = /^minecraft\/fabric\/[a-z][a-z0-9_]{0,63}$/;
 const versionPattern = /^[A-Za-z0-9._+-]{1,32}$/;
 const controlCharacters = /[\u0000-\u001f\u007f]/;
+
+const swordMaterials = new Set<SwordMaterial>(['WOOD','STONE','COPPER','IRON','GOLD','DIAMOND','NETHERITE']);
+function normalizeSwordOptions(options: FabricProjectOptions): FabricSwordOptions {
+  const swordMaterial = options.swordMaterial ?? 'DIAMOND';
+  const swordAttackDamage = options.swordAttackDamage ?? 3;
+  const swordAttackSpeed = options.swordAttackSpeed ?? -2.4;
+  const swordDurability = options.swordDurability ?? null;
+  if (!swordMaterials.has(swordMaterial)) throw new Error('INVALID_FABRIC_SWORD_MATERIAL');
+  if (!Number.isFinite(swordAttackDamage) || swordAttackDamage < 0 || swordAttackDamage > 20) throw new Error('INVALID_FABRIC_SWORD_ATTACK_DAMAGE');
+  if (!Number.isFinite(swordAttackSpeed) || swordAttackSpeed < -4 || swordAttackSpeed > 4) throw new Error('INVALID_FABRIC_SWORD_ATTACK_SPEED');
+  if (swordDurability !== null && (!Number.isInteger(swordDurability) || swordDurability < 1 || swordDurability > 100000)) throw new Error('INVALID_FABRIC_SWORD_DURABILITY');
+  return { swordMaterial, swordAttackDamage, swordAttackSpeed, swordDurability };
+}
+function javaFloat(value: number): string {
+  return (Number.isInteger(value) ? value.toFixed(1) : String(value)) + 'F';
+}
 
 function assertText(value: string, min: number, max: number, error: string): string {
   const text = value.trim();
@@ -180,7 +210,7 @@ function makeItemRegistry(metadata: FabricModMetadata): string {
     '    public static final Item PAIY_SWORD = register(',
     '        "paiy_sword",',
     '        Item::new,',
-    '        new Item.Properties().sword(ToolMaterial.DIAMOND, 3.0F, -2.4F)',
+    '        new Item.Properties().sword(ToolMaterial.' + metadata.sword.swordMaterial + ', ' + javaFloat(metadata.sword.swordAttackDamage) + ', ' + javaFloat(metadata.sword.swordAttackSpeed) + ')' + (metadata.sword.swordDurability === null ? '' : '.durability(' + metadata.sword.swordDurability + ')'),
     '    );',
     '',
     '    private static Item register(String path, Function<Item.Properties, Item> factory, Item.Properties properties) {',
@@ -205,12 +235,13 @@ export function createFabricModProject(options: FabricProjectOptions): {
   const description = assertText(options.description, 1, 256, 'INVALID_FABRIC_MOD_DESCRIPTION');
   const modId = options.modId.trim();
   if (!modIdPattern.test(modId)) throw new Error('INVALID_FABRIC_MOD_ID');
+  const sword = normalizeSwordOptions(options);
 
   const modRoot = 'minecraft/fabric/' + modId;
   const packageName = 'com.paiy.mods.' + modId;
   const metadata: FabricModMetadata = {
     modId, name, description, version: '1.0.0',
-    entrypoint: packageName + '.PaiyMod', modRoot,
+    entrypoint: packageName + '.PaiyMod', modRoot, sword,
   };
   const javaPath = 'src/main/java/' + packageName.replace(/\./g, '/') + '/PaiyMod.java';
   const files: FabricProjectFile[] = [
@@ -220,10 +251,11 @@ export function createFabricModProject(options: FabricProjectOptions): {
     { path: modRoot + '/src/main/resources/fabric.mod.json', content: makeMetadata(metadata) },
     { path: modRoot + '/' + javaPath, content: makeInitializer(metadata) },
     { path: modRoot + '/src/main/java/' + packageName.replace(/\./g, '/') + '/PaiyItems.java', content: makeItemRegistry(metadata) },
+    { path: modRoot + '/src/main/resources/paiy/fabric-sword.json', content: JSON.stringify({ item: 'paiy_sword', ...sword }, null, 2) + '\n' },
     { path: modRoot + '/src/main/resources/assets/' + modId + '/items/paiy_sword.json', content: JSON.stringify({ model: { type: 'minecraft:model', model: modId + ':item/paiy_sword' } }, null, 2) + '\n' },
     { path: modRoot + '/src/main/resources/assets/' + modId + '/models/item/paiy_sword.json', content: JSON.stringify({ parent: 'minecraft:item/handheld', textures: { layer0: modId + ':item/paiy_sword' } }, null, 2) + '\n' },
-    { path: modRoot + '/src/main/resources/assets/' + modId + '/lang/en_us.json', content: JSON.stringify({ ['item.' + modId + '.paiy_sword']: 'Paiy Adventure Sword' }, null, 2) + '\\n' },
-    { path: modRoot + '/src/main/resources/assets/' + modId + '/textures/item/paiy_sword.png.b64', content: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAfElEQVR42mNgIBHoOsb/13WM/w/jM5GiuWf9nf/7Ni5gIAv0rL/z//Wn//971t/5P6qZ1ppvLTMjXzMDAwNDQ7D0/1vLzMjT7Kuv8J9sQ3z1Ff7PTDD6T5ZL0DWjh8n/WwW4DbJUlcWpmShDbi0z+2+pKkteoFEc6gwMDACDC34KL2BG9gAAAABJRU5ErkJggg==\n' },
+    { path: modRoot + '/src/main/resources/assets/' + modId + '/lang/en_us.json', content: JSON.stringify({ ['item.' + modId + '.paiy_sword']: 'Paiy Adventure Sword' }, null, 2) + '\n' },
+    { path: modRoot + '/src/main/resources/assets/' + modId + '/textures/item/paiy_sword.png.b64', content: PAIY_SWORD_TEXTURE_BASE64 + '\n' },
     { path: modRoot + '/README.md', content: [
       '# ' + name,
       '',
@@ -234,6 +266,7 @@ export function createFabricModProject(options: FabricProjectOptions): {
       '- Fabric Loader: ' + FABRIC_PROFILE.loaderVersion,
       '- Fabric API: ' + FABRIC_PROFILE.fabricApiVersion,
       '- Fabric Loom: ' + FABRIC_PROFILE.loomVersion,
+      '- Starter sword: ' + sword.swordMaterial + ', damage +' + sword.swordAttackDamage + ', speed ' + sword.swordAttackSpeed + (sword.swordDurability === null ? '' : ', durability ' + sword.swordDurability),
       '',
       '## Build',
       '',
@@ -327,11 +360,41 @@ export function validateFabricModProject(files: FabricProjectFile[], modRoot: st
   }
   if (selected.length > 300 || totalBytes > 5 * 1024 * 1024) errors.push('FABRIC_MOD_PROJECT_QUOTA_EXCEEDED');
   if (javaFiles < 1) errors.push('FABRIC_MOD_JAVA_SOURCE_MISSING');
+  const swordConfigPath = prefix + 'src/main/resources/paiy/fabric-sword.json';
+  let sword: FabricSwordOptions | undefined;
+  const swordConfigText = byPath.get(swordConfigPath);
+  if (!swordConfigText) {
+    errors.push('FABRIC_MOD_SWORD_CONFIG_MISSING');
+  } else {
+    try {
+      const rawSword = JSON.parse(swordConfigText) as Record<string, unknown>;
+      const material = rawSword.swordMaterial;
+      const damage = rawSword.swordAttackDamage;
+      const speed = rawSword.swordAttackSpeed;
+      const durability = rawSword.swordDurability;
+      const materialValid = typeof material === 'string' && swordMaterials.has(material as SwordMaterial);
+      const damageValid = typeof damage === 'number' && Number.isFinite(damage) && damage >= 0 && damage <= 20;
+      const speedValid = typeof speed === 'number' && Number.isFinite(speed) && speed >= -4 && speed <= 4;
+      const durabilityValid = durability === null || (typeof durability === 'number' && Number.isInteger(durability) && durability >= 1 && durability <= 100000);
+      if (rawSword.item !== 'paiy_sword' || !materialValid || !damageValid || !speedValid || !durabilityValid) {
+        errors.push('FABRIC_MOD_SWORD_CONFIG_INVALID');
+      } else {
+        sword = {
+          swordMaterial: material as SwordMaterial,
+          swordAttackDamage: damage as number,
+          swordAttackSpeed: speed as number,
+          swordDurability: durability as number | null,
+        };
+      }
+    } catch {
+      errors.push('FABRIC_MOD_SWORD_CONFIG_INVALID_JSON');
+    }
+  }
   const requiredAssets = [
     prefix + 'src/main/resources/assets/' + modId + '/items/paiy_sword.json',
     prefix + 'src/main/resources/assets/' + modId + '/models/item/paiy_sword.json',
-    prefix + 'src/main/resources/assets/' + modId + '/lang/en_us.json',
-    prefix + 'src/main/resources/assets/' + modId + '/textures/item/paiy_sword.png.b64',
+    { path: modRoot + '/src/main/resources/assets/' + modId + '/lang/en_us.json', content: JSON.stringify({ ['item.' + modId + '.paiy_sword']: 'Paiy Adventure Sword' }, null, 2) + '\n' },
+    { path: modRoot + '/src/main/resources/assets/' + modId + '/textures/item/paiy_sword.png.b64', content: PAIY_SWORD_TEXTURE_BASE64 + '\n' },
   ];
   for (const assetPath of requiredAssets) if (!byPath.has(assetPath)) errors.push('FABRIC_MOD_STARTER_SWORD_ASSET_MISSING:' + assetPath.slice(prefix.length));
   if (Array.isArray(mainEntrypoints) && typeof mainEntrypoints[0] === 'string') {
@@ -346,7 +409,7 @@ export function validateFabricModProject(files: FabricProjectFile[], modRoot: st
   return {
     valid: errors.length === 0, modRoot, modId, name, description, version,
     entrypoint,
-    javaFiles, resourceFiles, errors, warnings,
+    javaFiles, resourceFiles, errors, warnings, sword,
   };
 }
 
@@ -360,18 +423,21 @@ export function prepareManagedFabricBuild(files: FabricProjectFile[], modRoot: s
   const prefix = modRoot + '/';
   const metadata: FabricModMetadata = {
     modId: report.modId, name: report.name, description: report.description,
-    version: report.version, entrypoint: report.entrypoint, modRoot,
+    version: report.version, entrypoint: report.entrypoint, modRoot, sword: report.sword!,
   };
+  const packageName = metadata.entrypoint.slice(0, metadata.entrypoint.lastIndexOf('.'));
+  const managedItemPath = 'src/main/java/' + packageName.replace(/\\./g, '/') + '/PaiyItems.java';
   const buildFiles: Array<{ path: string; content: string | Buffer }> = [
     { path: 'settings.gradle', content: makeSettingsGradle() },
     { path: 'build.gradle', content: makeBuildGradle(metadata.modId) },
     { path: 'gradle.properties', content: makeGradleProperties(metadata.modId, metadata.version) },
     { path: 'src/main/resources/fabric.mod.json', content: makeMetadata(metadata) },
+    { path: managedItemPath, content: makeItemRegistry(metadata) },
   ];
   for (const file of files) {
     if (!file.path.startsWith(prefix)) continue;
     const relative = file.path.slice(prefix.length);
-    if (relative.startsWith('src/main/java/') && relative.endsWith('.java')) {
+    if (relative.startsWith('src/main/java/') && relative.endsWith('.java') && relative !== managedItemPath) {
       buildFiles.push({ path: relative, content: file.content });
     } else if (relative.startsWith('src/main/resources/') && relative !== 'src/main/resources/fabric.mod.json' && !relative.endsWith('.png.b64')) {
       buildFiles.push({ path: relative, content: file.content });

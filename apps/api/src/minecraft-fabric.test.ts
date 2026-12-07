@@ -40,12 +40,40 @@ test('creates a registered starter sword with model, language and PNG texture re
   assert.equal((texture?.content as Buffer).subarray(0,8).toString('hex'),'89504e470d0a1a0a');
 });
 
+test('creates a configurable sword and stores its values in a Paiy config file', () => {
+  const project = createFabricModProject({
+    ...options,
+    swordMaterial: 'NETHERITE',
+    swordAttackDamage: 5.5,
+    swordAttackSpeed: -2.1,
+    swordDurability: 2500,
+  });
+  const configFile = project.files.find((file) => file.path.endsWith('/paiy/fabric-sword.json'));
+  assert.ok(configFile);
+  const config = JSON.parse(configFile!.content);
+  assert.equal(config.swordMaterial, 'NETHERITE');
+  assert.equal(config.swordAttackDamage, 5.5);
+  assert.equal(config.swordAttackSpeed, -2.1);
+  assert.equal(config.swordDurability, 2500);
+  const source = project.files.find((file) => file.path.endsWith('/PaiyItems.java'))?.content ?? '';
+  assert.ok(source.includes('ToolMaterial.NETHERITE'));
+  assert.ok(source.includes('5.5F, -2.1F'));
+  assert.ok(source.includes('.durability(2500)'));
+});
+
+test('rejects out-of-range sword values and unsupported materials', () => {
+  assert.throws(() => createFabricModProject({ ...options, swordMaterial: 'INVALID' as never }), /INVALID_FABRIC_SWORD_MATERIAL/);
+  assert.throws(() => createFabricModProject({ ...options, swordAttackDamage: 21 }), /INVALID_FABRIC_SWORD_ATTACK_DAMAGE/);
+  assert.throws(() => createFabricModProject({ ...options, swordAttackSpeed: 4.1 }), /INVALID_FABRIC_SWORD_ATTACK_SPEED/);
+  assert.throws(() => createFabricModProject({ ...options, swordDurability: 0 }), /INVALID_FABRIC_SWORD_DURABILITY/);
+});
+
 test('validates mod metadata, dependency profile and main Java entrypoint', () => {
   const project = createFabricModProject(options);
   const report = validateFabricModProject(project.files, project.modRoot);
   assert.equal(report.valid, true, report.errors.join(', '));
   assert.equal(report.javaFiles, 2);
-  assert.equal(report.resourceFiles, 5);
+  assert.equal(report.resourceFiles, 6);
   assert.equal(report.modId, options.modId);
 });
 
