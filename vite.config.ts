@@ -10,6 +10,11 @@ export default defineConfig({
     format: 'es',
   },
   // Monaco is intentionally lazy-loaded; CI enforces the 4 MB editor-bundle ceiling.
+  preview: {
+    // Railway's health checker calls the service through an internal host header.
+    // This is a static asset server, so accept the platform-generated host.
+    allowedHosts: true,
+  },
   build: {
     chunkSizeWarningLimit: 4000,
   },
