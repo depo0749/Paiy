@@ -271,9 +271,11 @@ export function validateFabricModProject(files: FabricProjectFile[], modRoot: st
   if (!byPath.has(prefix + 'build.gradle') || !byPath.has(prefix + 'settings.gradle') ||
       !byPath.has(prefix + 'gradle.properties')) warnings.push('FABRIC_MOD_GRADLE_TEMPLATE_INCOMPLETE');
 
+  const entrypoint = Array.isArray(mainEntrypoints) && typeof mainEntrypoints[0] === 'string'
+    ? mainEntrypoints[0] : undefined;
   return {
     valid: errors.length === 0, modRoot, modId, name, description, version,
-    entrypoint: typeof mainEntrypoints?.[0] === 'string' ? mainEntrypoints[0] : undefined,
+    entrypoint,
     javaFiles, resourceFiles, errors, warnings,
   };
 }
