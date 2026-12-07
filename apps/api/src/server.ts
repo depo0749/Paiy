@@ -370,17 +370,17 @@ if(kind==='minecraft'){
  const operation=payload.operation;
  if(operation==='validate_datapack'){
   const packRoot=typeof payload.packRoot==='string'?normalizeProjectPath(payload.packRoot):null;
-  const remainder=packRoot?.startsWith('datapacks/')?packRoot.slice('datapacks/'.length):'';
+  let remainder='';if(packRoot&&packRoot.startsWith('datapacks/'))remainder=packRoot.slice('datapacks/'.length);
   if(!remainder||!/^[a-z0-9_.-]{1,64}_datapack$/.test(remainder)){res.status(400).json({error:'INVALID_MINECRAFT_TASK',message:'Minecraft doğrulaması için geçerli bir datapack klasörü seçmelisin.'});return;}
   payload.packRoot=packRoot;
  }else if(operation==='validate_resource_pack'){
   const packRoot=typeof payload.packRoot==='string'?normalizeProjectPath(payload.packRoot):null;
-  const remainder=packRoot?.startsWith('minecraft/resourcepacks/')?packRoot.slice('minecraft/resourcepacks/'.length):'';
+  let remainder='';if(packRoot&&packRoot.startsWith('minecraft/resourcepacks/'))remainder=packRoot.slice('minecraft/resourcepacks/'.length);
   if(!remainder||!/^[a-z0-9_.-]{1,64}_resourcepack$/.test(remainder)){res.status(400).json({error:'INVALID_MINECRAFT_TASK',message:'Resource Pack doğrulaması için geçerli bir klasör seçmelisin.'});return;}
   payload.packRoot=packRoot;
  }else if(operation==='build_fabric'){
   const modRoot=typeof payload.modRoot==='string'?normalizeProjectPath(payload.modRoot):null;
-  const remainder=modRoot?.startsWith('minecraft/fabric/')?modRoot.slice('minecraft/fabric/'.length):'';
+  let remainder='';if(modRoot&&modRoot.startsWith('minecraft/fabric/'))remainder=modRoot.slice('minecraft/fabric/'.length);
   if(!remainder||!/^[a-z][a-z0-9_]{0,63}$/.test(remainder)){res.status(400).json({error:'INVALID_MINECRAFT_TASK',message:'Fabric derlemesi için geçerli bir mod klasörü seçmelisin.'});return;}
   payload.modRoot=modRoot;
  }else{res.status(400).json({error:'INVALID_MINECRAFT_TASK',message:'Desteklenmeyen Minecraft görevi.'});return;}
