@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import AuthGate from './AuthGate';
 const CodeEditor = lazy(() => import('./CodeEditor'));
 const LivePreview = lazy(() => import('./LivePreview'));
+const TerminalPanel = lazy(() => import('./TerminalPanel'));
 import { PLATFORMER_2D } from './gameTemplates';
 import {
   Activity, Bot, Boxes, Bug, ChevronDown, CircleHelp, Code2, Command, History,
@@ -44,6 +45,7 @@ function Dashboard() {
   const [active, setActive] = useState<Studio>('Genel Bakış');
   const [idePreviewOpen,setIdePreviewOpen]=useState(false);
   const [ideBackupsOpen,setIdeBackupsOpen]=useState(false);
+  const [ideTerminalOpen,setIdeTerminalOpen]=useState(false);
   const [ideBackups,setIdeBackups]=useState<{id:string;reason:string;label:string;fileCount:number;totalBytes:number;createdAt:string}[]>([]);
   const [backupBusy,setBackupBusy]=useState(false);
   const [gameProjectId,setGameProjectId]=useState('');
@@ -682,6 +684,7 @@ function Dashboard() {
             <button className="secondary-button" onClick={()=>saveIdeFile().catch(e=>setNotice(e.message))}>Kaydet</button>
             <button className="secondary-button" onClick={()=>{setIdeVersionsOpen(v=>!v);refreshIdeVersions();}}><History size={14}/> Geçmiş ({ideVersions.length})</button>
             <button className="secondary-button" disabled={!ideProjectId} onClick={()=>{setIdeBackupsOpen(v=>!v);loadBackups(ideProjectId);}}>Yedekler ({ideBackups.length})</button>
+            <button className="secondary-button" disabled={!ideProjectId} onClick={()=>setIdeTerminalOpen(v=>!v)}><Terminal size={14}/> {ideTerminalOpen?'Terminali kapat':'Terminal'}</button>
             <button className="secondary-button" onClick={()=>setIdePreviewOpen(v=>!v)}>{idePreviewOpen?'Önizlemeyi kapat':'Canlı önizleme'}</button>
             <button className="primary-button" disabled={ideBusy||!ideProjectId} onClick={runIdeCode}><Terminal size={15}/>{ideBusy?'Kuyruğa gönderiliyor':'Çalıştır ▶'}</button>
           </div>
@@ -690,6 +693,7 @@ function Dashboard() {
             <div className="ide-editor-column"><div className="ide-filebar"><span>{idePath}</span><span>{editorLanguage(idePath)} · Ctrl+S Kaydet · Ctrl+Enter Çalıştır</span></div><Suspense fallback={<div className="ide-editor-loading">Kod editörü yükleniyor…</div>}><CodeEditor path={ideProjectId+'/'+idePath} language={editorLanguage(idePath)} value={ideCode} onChange={setIdeCode} onSave={()=>saveIdeFile().catch(e=>setNotice(e.message))} onRun={()=>runIdeCode().catch(e=>setNotice(e.message))}/></Suspense><div className="ide-terminal"><div><b><Terminal size={13}/> ÇALIŞTIRMA ÇIKTISI</b><small>{ideTaskId?'Görev '+ideTaskId.slice(0,8):'Beklemede'}</small></div><pre>{ideOutput}</pre></div>{ideVersionsOpen&&<div className="ide-version-list"><div><b><History size={13}/> DOSYA GEÇMİŞİ</b><small>{ideHistoryBusy?'Yükleniyor…':ideVersions.length+' kayıt'}</small></div>{ideVersions.length?ideVersions.map(version=><div className="ide-version-row" key={version.revision}><span><b>Rev. {version.revision}</b><small>{new Date(version.createdAt).toLocaleString('tr-TR')} {version.createdBy?'· '+version.createdBy:''}</small></span><button className="secondary-button" disabled={ideHistoryBusy} onClick={()=>restoreIdeVersion(version.revision)}><RotateCcw size={12}/> Geri yükle</button></div>):<small className="ide-no-versions">Bu dosya için sürüm kaydı yok.</small>}</div>}</div>
             {idePreviewOpen&&ideProjectId&&<div className="ide-preview-column"><Suspense fallback={<div className="ide-editor-loading">Önizleme yükleniyor…</div>}><LivePreview api={API} projectId={ideProjectId} entry={ideFiles.includes('index.html')?'index.html':(idePath.endsWith('.html')?idePath:'index.html')} overrides={{[idePath]:ideCode}}/></Suspense></div>}
           </div>
+          {ideTerminalOpen&&ideProjectId&&<Suspense fallback={<div className="ide-editor-loading">Terminal yükleniyor…</div>}><TerminalPanel api={API} projectId={ideProjectId} runtime={ideRuntime}/></Suspense>}
           {ideBackupsOpen&&ideProjectId&&<div className="ide-version-list ide-backup-list"><div><b><History size={13}/> PROJE YEDEKLERİ</b><button className="secondary-button" disabled={backupBusy} onClick={createBackup}>Şimdi yedekle</button></div>{ideBackups.length?ideBackups.map(b=><div className="ide-version-row" key={b.id}><span><b>{b.label||(b.reason==='manual'?'Elle alınan yedek':b.reason==='before_approval'?'AI değişikliği öncesi (otomatik)':'Geri yükleme öncesi (otomatik)')}</b><small>{new Date(b.createdAt).toLocaleString('tr-TR')} · {b.fileCount} dosya · {Math.max(1,Math.round(b.totalBytes/1024))} KB</small></span><button className="secondary-button" disabled={backupBusy} onClick={()=>restoreBackup(b.id)}><RotateCcw size={12}/> Geri yükle</button></div>):<small className="ide-no-versions">Henüz yedek yok. AI değişikliği onaylandığında otomatik yedek alınır.</small>}</div>}
           <div className="ide-safety">Her çalıştırma yeni konteynerde yapılır · Ağ erişimi kapalı · 20 sn zaman sınırı · 256 MB bellek · Proje ana makineye mount edilmez</div>
         </section>}

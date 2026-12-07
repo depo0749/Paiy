@@ -338,3 +338,5 @@
 .game-ai-panel{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid rgba(255,255,255,.08);border-radius:8px}
 .game-ai-panel textarea{min-height:64px;resize:vertical;font:inherit;padding:8px;border-radius:6px}
 .game-ai-panel small{opacity:.7}
+.terminal-panel{margin-top:8px;border:1px solid rgba(255,255,255,.08);border-radius:8px;overflow:hidden;background:#0b1020}
+.terminal-host{height:260px;padding:6px 8px}

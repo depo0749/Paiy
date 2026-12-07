@@ -1,7 +1,7 @@
 import express,{type NextFunction,type Request,type Response} from 'express';
 import cors from 'cors';import cookieParser from 'cookie-parser';import jwt from 'jsonwebtoken';
 import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {PoolClient} from 'pg';
-import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,executeAIWorkflow,type AIMessage} from './ai.js';import {createProjectBackup,diffSnapshot} from './backups.js';import {parseAIProposal,parseAIProposalCandidates,type AIProposalAgentCandidate} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';import {normalizeCodeEntrypoint} from './runtime-validation.js';
+import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,executeAIWorkflow,type AIMessage} from './ai.js';import {createProjectBackup,diffSnapshot} from './backups.js';import {attachTerminalServer} from './terminal.js';import {parseAIProposal,parseAIProposalCandidates,type AIProposalAgentCandidate} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';import {normalizeCodeEntrypoint} from './runtime-validation.js';
 import {createMinecraftDatapack,buildMinecraftDatapackZip,validateMinecraftDatapack} from './minecraft-datapack.js';
 import {createFabricModProject,FABRIC_PROFILE} from './minecraft-fabric.js';
 import {createMinecraftResourcePack,validateMinecraftResourcePack,buildMinecraftResourcePackZip} from './minecraft-resource-pack.js';
@@ -641,5 +641,5 @@ app.get('/api/tasks/:id/logs',async(req,res,next)=>{try{
  res.json({logs:q.rows.reverse()});
 }catch(e){next(e);}});
 app.use((e:unknown,_req:Request,res:Response,_next:NextFunction)=>{console.error(e);res.status(500).json({error:'INTERNAL_ERROR',message:'Sunucu işlemi tamamlayamadı.'});});
-await checkDatabase();app.listen(config.PORT,'0.0.0.0',()=>console.log('API listening on :'+config.PORT));
+await checkDatabase();const httpServer=app.listen(config.PORT,'0.0.0.0',()=>console.log('API listening on :'+config.PORT));attachTerminalServer(httpServer,allowedOrigins);
 async function shutdown(){await Promise.all([taskQueue.close(),connection.quit(),pool.end()]);process.exit(0);}process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);

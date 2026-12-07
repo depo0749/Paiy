@@ -206,3 +206,5 @@ export async function executeSandbox(
     await fetch(engine + apiPrefix + '/containers/' + Id + '?force=true&v=true', { method: 'DELETE' }).catch(() => undefined);
   }
 }
+
+export { request as sandboxRequest, ensureImage as sandboxEnsureImage, engine as sandboxEngine, apiPrefix as sandboxApiPrefix, images as sandboxImages };

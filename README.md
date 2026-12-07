@@ -24,6 +24,7 @@ AI destekli modüler geliştirme platformu. Ortak hesap, proje, AI bağlantılar
 - Game Studio AI ile oyun geliştirme: doğal dilde istek → seçilen AI bağlantısı mevcut `html/css/js` dosyaları için tam dosya taslağı üretir → önce/sonra karşılaştırma → onayla ise yeni dosya revizyonu olarak uygulanır ve oyun otomatik yeniden yüklenir. Onaylanana kadar dosyalar değişmez; dosya değişmişse öneri `stale` olur. Uç nokta: `POST /api/projects/:id/game-edit`.
 - Görev kontrolü: sırada bekleyen görevler duraklatılabilir, devam ettirilebilir veya iptal edilebilir (`POST /api/tasks/:id/pause|resume|cancel`). Çalışmakta olan görevler şimdilik duraklatılamaz/iptal edilemez.
 - Proje yedekleri: elle yedek alma, AI değişikliği onaylanmadan önce ve geri yüklemeden önce otomatik yedek, en fazla 30 yedek/proje, 5 MB sınırı; geri yükleme dosyaları yeni revizyon olarak yazar ve yedekte olmayan dosyaları silmez (`/api/projects/:id/backups`). Yedekler veritabanında tutulur; harici nesne depolamaya henüz kopyalanmaz.
+- IDE etkileşimli terminal: xterm.js + WebSocket (`/ws/terminal`). Her oturum, proje dosyalarının geçici kopyasıyla yeni bir sandbox konteynerinde `sh` açar (Node 22 veya Python 3.12 imajı; kullanıcı `65534`, tüm capability'ler kapalı, ağ kapalı, 256 MB, 64 süreç). Kullanıcı başına 2, toplam 10 eşzamanlı oturum; 10 dk toplam ve 2 dk hareketsizlik sınırı; 20 MB çıktı sınırı. Kimlik doğrulama oturum çerezi ile yapılır ve cross-site WebSocket saldırılarına karşı `Origin` yalnızca `CORS_ORIGIN` listesindeyse kabul edilir. Terminalde yapılan dosya değişiklikleri geçici kopyadadır ve projeye kaydedilmez. Reverse proxy kullanıyorsanız `/ws/terminal` için WebSocket upgrade'e izin verin.
 
 ## IDE sandbox
 
@@ -46,7 +47,7 @@ Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `0
 ## Henüz tamamlanmayan şartname kapsamı
 
 - GitHub tarafında branch seçimi, tam Git clone/pull, merge/rebase, silinen dosyaları uzak depoyla senkronize etme, PR oluşturma ve conflict çözümü. Mevcut import metin dosyalarıyla sınırlıdır; push yalnızca proje dosyalarını yeni commit olarak ekler/günceller.
-- Code-OSS kabuk/masaüstü deneyimi, LSP dil sunucuları, ayrı sekme çubuğu (Monaco dosya modelleri mevcut), etkileşimli terminal, debugger ve Git arayüzü (HTML canlı önizleme mevcuttur).
+- Code-OSS kabuk/masaüstü deneyimi, LSP dil sunucuları, ayrı sekme çubuğu (Monaco dosya modelleri mevcut), debugger ve Git arayüzü (HTML canlı önizleme ve sandbox terminali mevcuttur).
 - AI görev orkestrasyonu (tekli, paralel, karşılaştırmalı ve ekip modları) çalışır; ancak ajan çıktıları öneri olarak saklanır. Ajanların ayrı branch/worktree üzerinde doğrudan kod üretmesi, çakışma çözümü ve otomatik merge henüz yok.
 - Error Center çoklu AI ile bağımsız düzeltme taslakları üretebilir; ancak ayrı Git branch/worktree üzerinde düzeltme, Git diff/merge onayı ve otomatik test/audit trail henüz yok. Onaylı taslaklar ana proje alanına revision geçmişiyle uygulanır; sonrasında test kullanıcı tarafından yeniden başlatılır.
 - Unity 3D Studio ve Game Studio'da Unity/Godot/3D motor yürütücüleri (yalnızca tarayıcı tabanlı 2D şablon vardır).
