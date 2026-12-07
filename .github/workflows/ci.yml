@@ -189,7 +189,12 @@ jobs:
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'fabric.mod.json'
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'com/paiy/mods/paiy_ci_mod/PaiyMod.class'
           unzip -p /tmp/paiy-ci-fabric.jar fabric.mod.json | jq -e '.id=="paiy_ci_mod" and .depends.minecraft=="~26.3" and .depends.java==">=25"' >/dev/null
-          echo "SMOKE: Fabric Gradle build produced and downloaded a valid JAR"
+          unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'assets/paiy_ci_mod/items/paiy_sword.json'
+          unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'assets/paiy_ci_mod/models/item/paiy_sword.json'
+          unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'assets/paiy_ci_mod/lang/en_us.json'
+          unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'assets/paiy_ci_mod/textures/item/paiy_sword.png'
+          unzip -p /tmp/paiy-ci-fabric.jar assets/paiy_ci_mod/textures/item/paiy_sword.png | od -An -tx1 -N8 | grep -qi '89 50 4e 47 0d 0a 1a 0a'
+          echo "SMOKE: Fabric Gradle build produced a valid JAR with registered sword class, model, language and PNG texture"
       - name: Build web app
         run: |
           npm install

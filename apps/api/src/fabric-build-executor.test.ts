@@ -25,6 +25,14 @@ test('project archive creates source entries for the managed Fabric build contai
   assert.equal(archive.toString('ascii', 0, 6), 'src/ma');
 });
 
+test('tar archive preserves binary PNG texture bytes without UTF-8 conversion', () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0x80]);
+  const archive = createTar([{ path: 'assets/paiy_adventure/textures/item/paiy_sword.png', content: png }]);
+  const size = Number.parseInt(archive.toString('ascii', 124, 136).replace(/\0.*$/, '').trim(), 8);
+  assert.equal(size, png.length);
+  assert.deepEqual(archive.subarray(512, 512 + png.length), png);
+});
+
 test('build artifact tar fixture has a valid ZIP/JAR signature', () => {
   const payload = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]);
   const tar = fakeDockerTar('paiy_mod-1.0.0.jar', payload);
