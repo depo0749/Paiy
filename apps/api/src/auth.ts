@@ -41,7 +41,7 @@ authRouter.get('/me',async(req,res,next)=>{
  }catch(e){if(e instanceof jwt.JsonWebTokenError){res.status(401).json({error:'UNAUTHENTICATED'});return;}next(e);}
 });
 authRouter.get('/github',authRateLimit('github',15,900),async(_req,res)=>{
- if(!config.GITHUB_CLIENT_ID||!config.GITHUB_CLIENT_SECRET){res.status(503).json({error:'GITHUB_OAUTH_NOT_CONFIGURED'});return;}
+ if(!config.GITHUB_CLIENT_ID||!config.GITHUB_CLIENT_SECRET){res.redirect(config.FRONTEND_URL+'/?auth=github_not_configured');return;}
  const state=randomBytes(32).toString('hex');await connection.set('oauth:github:'+state,'1','EX',600);res.cookie(githubStateCookie,state,githubStateCookieOptions);
  const q=new URLSearchParams({client_id:config.GITHUB_CLIENT_ID,redirect_uri:config.GITHUB_CALLBACK_URL,scope:'read:user user:email',state});
  res.redirect('https://github.com/login/oauth/authorize?'+q.toString());
