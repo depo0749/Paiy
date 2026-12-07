@@ -44,8 +44,8 @@ test('validates mod metadata, dependency profile and main Java entrypoint', () =
   const project = createFabricModProject(options);
   const report = validateFabricModProject(project.files, project.modRoot);
   assert.equal(report.valid, true, report.errors.join(', '));
-  assert.equal(report.javaFiles, 1);
-  assert.equal(report.resourceFiles, 1);
+  assert.equal(report.javaFiles, 2);
+  assert.equal(report.resourceFiles, 5);
   assert.equal(report.modId, options.modId);
 });
 

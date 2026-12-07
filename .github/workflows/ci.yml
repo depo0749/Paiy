@@ -188,6 +188,7 @@ jobs:
           unzip -t /tmp/paiy-ci-fabric.jar >/tmp/paiy-fabric-jar-test.txt
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'fabric.mod.json'
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'com/paiy/mods/paiy_ci_mod/PaiyMod.class'
+          unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'com/paiy/mods/paiy_ci_mod/PaiyItems.class'
           unzip -p /tmp/paiy-ci-fabric.jar fabric.mod.json | jq -e '.id=="paiy_ci_mod" and .depends.minecraft=="~26.3" and .depends.java==">=25"' >/dev/null
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'assets/paiy_ci_mod/items/paiy_sword.json'
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'assets/paiy_ci_mod/models/item/paiy_sword.json'
