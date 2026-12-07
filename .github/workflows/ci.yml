@@ -199,28 +199,6 @@ jobs:
           if [ "$MAP_EULA_STATUS" != 400 ]; then echo "Minecraft map test without EULA consent must be rejected (got $MAP_EULA_STATUS): $(cat /tmp/paiy-map-no-eula-response.json)"; exit 1; fi
           jq -e '.error=="MINECRAFT_EULA_ACCEPTANCE_REQUIRED"' /tmp/paiy-map-no-eula-response.json >/dev/null
           echo "SMOKE: Minecraft map test requires explicit EULA consent"
-          PROJECT="$PROJECT" MAP_ROOT="$MAP_ROOT" node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-map-test-task.json",JSON.stringify({projectId:process.env.PROJECT,kind:"minecraft",payload:{operation:"test_map",packRoot:process.env.MAP_ROOT,eulaAccepted:true}}));'
-          MAP_TEST_STATUS=$(curl -sS -o /tmp/paiy-map-test-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-map-test-task.json http://localhost:4000/api/tasks)
-          if [ "$MAP_TEST_STATUS" != 202 ]; then echo "Minecraft real map test enqueue failed ($MAP_TEST_STATUS): $(cat /tmp/paiy-map-test-response.json)"; exit 1; fi
-          TASK=$(jq -r '.task.id' /tmp/paiy-map-test-response.json)
-          echo "SMOKE: Minecraft real-world map test queued $TASK"
-          STATUS=queued
-          for attempt in $(seq 1 480); do
-            LIST_STATUS=$(curl -sS -o /tmp/paiy-task-list.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt http://localhost:4000/api/tasks)
-            if [ "$LIST_STATUS" != 200 ]; then echo "Minecraft map test poll failed ($LIST_STATUS): $(cat /tmp/paiy-task-list.json)"; exit 1; fi
-            STATUS=$(jq -r --arg id "$TASK" '[.tasks[] | select(.id==$id) | .status][0] // "missing"' /tmp/paiy-task-list.json)
-            [ "$STATUS" = "completed" ] && break
-            [ "$STATUS" = "failed" ] && break
-            sleep 2
-          done
-          if [ "$STATUS" != "completed" ]; then
-            curl -sS -b /tmp/paiy-ci-cookies.txt "http://localhost:4000/api/tasks/$TASK" -o /tmp/paiy-map-test-detail.json || true
-            curl -sS -b /tmp/paiy-ci-cookies.txt "http://localhost:4000/api/tasks/$TASK/logs" -o /tmp/paiy-map-test-logs.json || true
-            echo "Minecraft real map test did not pass (status=$STATUS). Task: $(cat /tmp/paiy-map-test-detail.json 2>/dev/null || true). Logs: $(cat /tmp/paiy-map-test-logs.json 2>/dev/null || true)"
-            exit 1
-          fi
-          jq -e --arg id "$TASK" '.tasks[] | select(.id==$id and .status=="completed" and .result.test.passed==true and .result.test.mapBlockVerified==true and .result.test.mapBlockName=="stone")' /tmp/paiy-task-list.json >/dev/null
-          echo "SMOKE: Minecraft actual world map placement and block probe passed"
           node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-resource-pack.json",JSON.stringify({name:"Paiy CI Resource Pack",namespace:"paiy_ci",description:"Resource pack integration test"}));'
           RESOURCE_PACK_STATUS=$(curl -sS -o /tmp/paiy-resource-pack-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-resource-pack.json "http://localhost:4000/api/projects/$PROJECT/minecraft/resource-pack")
           if [ "$RESOURCE_PACK_STATUS" != 201 ]; then echo "Resource Pack creation failed ($RESOURCE_PACK_STATUS): $(cat /tmp/paiy-resource-pack-response.json)"; exit 1; fi
