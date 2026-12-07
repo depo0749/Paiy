@@ -29,6 +29,54 @@ function projectUnityPoint(x:number,y:number,z:number,angle:number){
   return {x:320+(rx-rz)*22,y:215+(rx+rz)*11-y*22};
 }
 function unityPolygon(points:{x:number;y:number}[]){return points.map(point=>point.x.toFixed(1)+','+point.y.toFixed(1)).join(' ');}
+type UnityGlyphProps={object:UnitySceneObject;angle:number;selected:boolean;onSelect:()=>void};
+function UnityObjectGlyph({object,angle,selected,onSelect}:UnityGlyphProps){
+  const {x,y,z}=object.position;
+  const hx=object.scale.x/2,hy=object.scale.y/2,hz=object.scale.z/2;
+  const top=[
+    projectUnityPoint(x-hx,y+hy,z-hz,angle),
+    projectUnityPoint(x+hx,y+hy,z-hz,angle),
+    projectUnityPoint(x+hx,y+hy,z+hz,angle),
+    projectUnityPoint(x-hx,y+hy,z+hz,angle),
+  ];
+  const bottom=[
+    projectUnityPoint(x-hx,y-hy,z-hz,angle),
+    projectUnityPoint(x+hx,y-hy,z-hz,angle),
+    projectUnityPoint(x+hx,y-hy,z+hz,angle),
+    projectUnityPoint(x-hx,y-hy,z+hz,angle),
+  ];
+  const center=projectUnityPoint(x,y,z,angle);
+  const line=selected?'#F8D477':'#A7B7D2';
+  if(object.primitive==='Light'){
+    return <g onClick={onSelect} role="button" tabIndex={0} aria-label={object.name} className="unity-object-glyph">
+      <circle cx={center.x} cy={center.y} r={12} fill={object.color} fillOpacity=".28" stroke={line} strokeWidth={selected?3:1.3}/>
+      <path d={Array.from({length:8},(_,i)=>{const a=i*Math.PI/4;const x1=center.x+Math.cos(a)*16;const y1=center.y+Math.sin(a)*16;const x2=center.x+Math.cos(a)*24;const y2=center.y+Math.sin(a)*24;return 'M'+x1+' '+y1+' L'+x2+' '+y2;}).join(' ')} stroke={object.color} strokeWidth="2"/>
+      <text x={center.x+18} y={center.y-17} className="unity-object-label">{object.name}</text>
+    </g>;
+  }
+  if(object.primitive==='Camera'){
+    const p=[{x:center.x-15,y:center.y-10},{x:center.x+7,y:center.y-10},{x:center.x+7,y:center.y-17},{x:center.x+22,y:center.y},{x:center.x+7,y:center.y+17},{x:center.x+7,y:center.y+10},{x:center.x-15,y:center.y+10}];
+    return <g onClick={onSelect} role="button" tabIndex={0} aria-label={object.name} className="unity-object-glyph">
+      <polygon points={unityPolygon(p)} fill="#A8B5C8" fillOpacity=".55" stroke={line} strokeWidth={selected?3:1.3}/>
+      <text x={center.x+24} y={center.y-17} className="unity-object-label">{object.name}</text>
+    </g>;
+  }
+  if(object.primitive==='Sphere'||object.primitive==='Capsule'){
+    return <g onClick={onSelect} role="button" tabIndex={0} aria-label={object.name} className="unity-object-glyph">
+      <ellipse cx={center.x} cy={center.y} rx={Math.max(9,object.scale.x*10)} ry={Math.max(10,object.scale.y*10)} fill={object.color} fillOpacity=".9" stroke={line} strokeWidth={selected?3:1.3}/>
+      <ellipse cx={center.x-object.scale.x*3} cy={center.y-object.scale.y*3} rx={Math.max(3,object.scale.x*3)} ry={Math.max(4,object.scale.y*4)} fill="#FFFFFF" fillOpacity=".22"/>
+      <text x={center.x+18} y={center.y-18} className="unity-object-label">{object.name}</text>
+    </g>;
+  }
+  const left=[top[0],top[3],bottom[3],bottom[0]];
+  const right=[top[1],top[2],bottom[2],bottom[1]];
+  return <g onClick={onSelect} role="button" tabIndex={0} aria-label={object.name} className="unity-object-glyph">
+    <polygon points={unityPolygon(left)} fill={object.color} fillOpacity=".62" stroke={line} strokeWidth={selected?2.6:1}/>
+    <polygon points={unityPolygon(right)} fill={object.color} fillOpacity=".82" stroke={line} strokeWidth={selected?2.6:1}/>
+    <polygon points={unityPolygon(top)} fill={object.color} fillOpacity=".98" stroke={line} strokeWidth={selected?2.6:1}/>
+    <text x={center.x+13} y={center.y-20} className="unity-object-label">{object.name}</text>
+  </g>;
+}
 type Studio = 'Genel Bakış' | 'Projeler' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları' | 'Görev Yöneticisi';
 const studios = [
   { name: 'IDE Studio' as const, icon: Code2, desc: 'Kodla, çalıştır, hata ayıkla ve önizle.', tag: 'GELİŞTİRME' },
