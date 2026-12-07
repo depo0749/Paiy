@@ -15,6 +15,7 @@ const options = {
     'SSSSSS',
     'SSSSSS',
     'SSSSSS',
+    'SSSSSS',
     '',
     'GGGGGG',
     'G....G',
@@ -29,7 +30,7 @@ test('creates a multi-layer map datapack with build, clear and a real-game probe
   assert.equal(map.packRoot, 'datapacks/paiy_castle_map_datapack');
   assert.equal(map.manifest.functionId, 'paiy_castle_map:map/build');
   assert.equal(map.manifest.width, 6);
-  assert.equal(map.manifest.depth, 4);
+  assert.equal(map.manifest.depth, 5);
   assert.equal(map.manifest.layerCount, 2);
   assert.deepEqual(map.manifest.probe, { x: 2, y: -1, z: 2, block: 'minecraft:stone' });
   assert.ok(map.files.some((file) => file.path.endsWith('/function/map/build.mcfunction')));
