@@ -393,8 +393,8 @@ export function validateFabricModProject(files: FabricProjectFile[], modRoot: st
   const requiredAssets = [
     prefix + 'src/main/resources/assets/' + modId + '/items/paiy_sword.json',
     prefix + 'src/main/resources/assets/' + modId + '/models/item/paiy_sword.json',
-    { path: modRoot + '/src/main/resources/assets/' + modId + '/lang/en_us.json', content: JSON.stringify({ ['item.' + modId + '.paiy_sword']: 'Paiy Adventure Sword' }, null, 2) + '\n' },
-    { path: modRoot + '/src/main/resources/assets/' + modId + '/textures/item/paiy_sword.png.b64', content: PAIY_SWORD_TEXTURE_BASE64 + '\n' },
+    prefix + 'src/main/resources/assets/' + modId + '/lang/en_us.json',
+    prefix + 'src/main/resources/assets/' + modId + '/textures/item/paiy_sword.png.b64',
   ];
   for (const assetPath of requiredAssets) if (!byPath.has(assetPath)) errors.push('FABRIC_MOD_STARTER_SWORD_ASSET_MISSING:' + assetPath.slice(prefix.length));
   if (Array.isArray(mainEntrypoints) && typeof mainEntrypoints[0] === 'string') {
