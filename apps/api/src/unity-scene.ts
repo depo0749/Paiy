@@ -66,7 +66,7 @@ function normalizeScene(input:unknown):UnitySceneDocument{
 }
 
 function unityImporterSource():string{
-  return \`using System;
+  return `using System;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -162,7 +162,7 @@ public static class PaiySceneImporter
         return new Vector3(value.x, value.y, value.z);
     }
 }
-\`;
+`;
 }
 
 export function createUnitySceneProject(rootValue:string,input:unknown):{
