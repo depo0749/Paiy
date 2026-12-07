@@ -140,6 +140,92 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
         return report;
       }
 
+      if (payload.operation === 'test_map' && typeof payload.packRoot === 'string') {
+        if (payload.eulaAccepted !== true) throw new Error('MINECRAFT_EULA_ACCEPTANCE_REQUIRED');
+        const packRoot = payload.packRoot;
+        const prefix = packRoot + '/';
+        await pool.query('UPDATE tasks SET progress=5,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+        await writeTaskLog(taskId,'info','Harita datapack dosyaları gerçek oyun testi için doğrulanıyor.');
+        const workspace = await pool.query(
+          'SELECT path,content FROM project_files WHERE project_id=$1 AND left(path,char_length($2))=$2 ORDER BY path LIMIT 300',
+          [projectId,prefix],
+        );
+        const mapReport = validateMinecraftMap(workspace.rows,packRoot);
+        if (!mapReport.valid || !mapReport.probe || !mapReport.functionId) {
+          const result = {runtime:'minecraft',valid:mapReport.valid,errors:mapReport.errors,warnings:mapReport.warnings};
+          await pool.query(
+            "UPDATE tasks SET status='failed',result=$1,error='MINECRAFT_MAP_VALIDATION_FAILED',progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$2",
+            [JSON.stringify(result),taskId],
+          );
+          await writeTaskLog(taskId,'error','Harita statik doğrulamadan geçmedi; gerçek oyun testi başlatılmadı.');
+          return result;
+        }
+        await pool.query('UPDATE tasks SET progress=25,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+        await writeTaskLog(taskId,'info','İzole Fabric 26.3 dünyası açılıyor; harita test datapack dosyaları dünyaya aktarılacak.');
+        const datapackFiles = workspace.rows
+          .filter((file:{path:string;content:string})=>file.path.startsWith(prefix))
+          .map((file:{path:string;content:string})=>({path:file.path.slice(prefix.length),content:file.content}));
+        const testReport = await executeMinecraftServerTest({
+          taskId,
+          eulaAccepted:true,
+          datapack:{
+            folder:packRoot.slice('datapacks/'.length),
+            functionId:mapReport.functionId,
+            files:datapackFiles,
+            probe:mapReport.probe,
+          },
+        });
+        const reportBytes = Buffer.from(JSON.stringify(testReport,null,2),'utf8');
+        if(reportBytes.length>5*1024*1024)throw new Error('MINECRAFT_MAP_TEST_REPORT_TOO_LARGE');
+        const artifactId=randomUUID();
+        const reportArtifact={
+          id:artifactId,
+          fileName:packRoot.slice('datapacks/'.length)+'-minecraft-map-test-report.json',
+          sizeBytes:reportBytes.length,
+          sha256:createHash('sha256').update(reportBytes).digest('hex'),
+        };
+        const test={
+          passed:testReport.passed,
+          serverStarted:testReport.serverStarted,
+          clientInstalled:testReport.clientInstalled,
+          clientConnected:testReport.clientConnected,
+          clientSpawned:testReport.clientSpawned,
+          mapBlockVerified:testReport.mapBlockVerified,
+          mapBlockName:testReport.mapBlockName,
+          mapExpectedBlock:testReport.mapExpectedBlock,
+          error:testReport.error,
+        };
+        const result={
+          runtime:'minecraft',
+          exitCode:testReport.passed?0:1,
+          durationMs:testReport.durationMs,
+          minecraftVersion:testReport.minecraftVersion,
+          reportArtifact,
+          test,
+        };
+        const client=await pool.connect();
+        try{
+          await client.query('BEGIN');
+          await client.query(
+            'INSERT INTO project_artifacts(id,project_id,task_id,file_name,content_type,size_bytes,sha256,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+            [artifactId,projectId,taskId,reportArtifact.fileName,'application/json',reportArtifact.sizeBytes,reportArtifact.sha256,reportBytes],
+          );
+          await client.query(
+            'UPDATE tasks SET status=$1,result=$2,error=$3,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$4',
+            [testReport.passed?'completed':'failed',JSON.stringify(result),testReport.passed?null:'MINECRAFT_MAP_TEST_FAILED',taskId],
+          );
+          await client.query('COMMIT');
+        }catch(error){
+          await client.query('ROLLBACK').catch(()=>undefined);
+          throw error;
+        }finally{client.release();}
+        await writeTaskLog(taskId,testReport.passed?'info':'error',testReport.passed
+          ? 'Gerçek Minecraft testi başarılı: harita datapack yüklendi, komut çalıştı ve hedef blok oyun dünyasında doğrulandı.'
+          : 'Gerçek Minecraft harita testi başarısız: '+(testReport.error??'MINECRAFT_MAP_TEST_FAILED'));
+        await writeTaskLog(taskId,'info','Test sunucusu ve istemci temizlendi; ayrıntılı loglar JSON rapor artifact dosyasına kaydedildi.');
+        return result;
+      }
+
       if (payload.operation === 'validate_resource_pack' && typeof payload.packRoot === 'string') {
         const packRoot = payload.packRoot;
         const prefix = packRoot + '/';
