@@ -18,6 +18,7 @@ export type MinecraftMapProbe = { x: number; y: number; z: number; block: string
 export type MinecraftMapManifest = {
   name: string; namespace: string; functionId: string;
   width: number; depth: number; layerCount: number; probe: MinecraftMapProbe;
+  layers: string[][]; palette: Record<string,string>;
 };
 export type MinecraftMapReport = MinecraftValidationReport & {
   width?: number; depth?: number; layerCount?: number;
@@ -147,6 +148,7 @@ export function createMinecraftMap(options: MinecraftMapOptions): {
   const manifest: MinecraftMapManifest = {
     name, namespace: packNamespace, functionId,
     width: layers[0][0].length, depth: layers[0].length, layerCount: layers.length, probe,
+    layers: layers.map((layer) => [...layer]), palette: { ...palette },
   };
   const files = [
     ...generated.files,
@@ -186,37 +188,69 @@ export function validateMinecraftMap(files: MinecraftFile[], packRoot: string): 
   } else {
     try {
       const parsed = JSON.parse(mapFile.content) as MinecraftMapManifest;
-      if (!parsed || typeof parsed !== 'object' || parsed.namespace !== namespace ||
-          parsed.functionId !== namespace + ':map/build' ||
-          !Number.isInteger(parsed.width) || parsed.width < 1 || parsed.width > maxWidth ||
-          !Number.isInteger(parsed.depth) || parsed.depth < 1 || parsed.depth > maxDepth ||
-          !Number.isInteger(parsed.layerCount) || parsed.layerCount < 1 || parsed.layerCount > maxLayers ||
-          !parsed.probe || !blockIdPattern.test(parsed.probe.block) ||
-          ![parsed.probe.x, parsed.probe.y, parsed.probe.z].every(Number.isInteger)) {
+      const candidate = parsed as MinecraftMapManifest;
+      const layersValid = Array.isArray(candidate?.layers) &&
+        candidate.layers.length === candidate.layerCount &&
+        candidate.layers.every((layer) => Array.isArray(layer) && layer.length === candidate.depth &&
+          layer.every((row) => typeof row === 'string' && row.length === candidate.width && /^[A-Z0-9.]+$/.test(row)));
+      let paletteValid = false;
+      try { validatePalette(candidate?.palette); paletteValid = true; } catch { paletteValid = false; }
+      const usedSymbols = layersValid
+        ? new Set(candidate.layers.flatMap((layer) => layer.join('').split('')).filter((symbol) => symbol !== '.'))
+        : new Set<string>();
+      const paletteComplete = paletteValid && [...usedSymbols].every((symbol) => Boolean(candidate.palette[symbol]));
+      const probe = candidate?.probe;
+      const probeInBounds = Boolean(probe) &&
+        Number.isInteger(probe.x) && probe.x >= 2 && probe.x <= candidate.width + 1 &&
+        Number.isInteger(probe.y) && probe.y >= -1 && probe.y <= candidate.layerCount - 2 &&
+        Number.isInteger(probe.z) && probe.z >= 2 && probe.z <= candidate.depth + 1;
+      const probeSymbol = probeInBounds
+        ? candidate.layers[probe.y + 1]?.[probe.z - 2]?.[probe.x - 2]
+        : undefined;
+      if (!candidate || typeof candidate !== 'object' || candidate.namespace !== namespace ||
+          candidate.functionId !== namespace + ':map/build' ||
+          !Number.isInteger(candidate.width) || candidate.width < 1 || candidate.width > maxWidth ||
+          !Number.isInteger(candidate.depth) || candidate.depth < 1 || candidate.depth > maxDepth ||
+          !Number.isInteger(candidate.layerCount) || candidate.layerCount < 1 || candidate.layerCount > maxLayers ||
+          !layersValid || !paletteComplete || !probeInBounds ||
+          typeof probeSymbol !== 'string' || probeSymbol === '.' ||
+          candidate.palette[probeSymbol] !== probe.block || !blockIdPattern.test(probe.block)) {
         errors.push('MINECRAFT_MAP_MANIFEST_INVALID');
       } else {
+        manifest = candidate;
+      }
         manifest = parsed;
       }
     } catch {
       errors.push('MINECRAFT_MAP_MANIFEST_INVALID_JSON');
     }
   }
-  const commandPattern = /^fill ~([0-9]+) ~(-?[0-9]+) ~([0-9]+) ~([0-9]+) ~(-?[0-9]+) ~([0-9]+) minecraft:[a-z0-9_]+ replace$/;
+  const commandPattern = /^fill ~([0-9]+) ~(-?[0-9]+) ~([0-9]+) ~([0-9]+) ~(-?[0-9]+) ~([0-9]+) (minecraft:[a-z0-9_]+) replace$/;
   const validateCommands = (content: string, label: string) => {
     const lines = content.split(/\r?\n/).filter((line) => line.trim() && !line.trim().startsWith('#'));
     const width = manifest?.width ?? maxWidth;
     const depth = manifest?.depth ?? maxDepth;
     const layers = manifest?.layerCount ?? maxLayers;
-    const invalid = lines.some((line) => {
-      const match = commandPattern.exec(line.trim());
+    const matches = lines.map((line) => commandPattern.exec(line.trim()));
+    const invalid = matches.some((match) => {
       if (!match) return true;
-      const [x1,y1,z1,x2,y2,z2] = match.slice(1).map(Number);
+      const [x1,y1,z1,x2,y2,z2] = match.slice(1,7).map(Number);
       return x1 < 2 || x2 < x1 || x2 > width + 1 ||
         z1 !== z2 || z1 < 2 || z1 > depth + 1 ||
         y1 !== y2 || y1 < -1 || y1 > layers - 2;
     });
     if (!lines.length || lines.length > maxCommands || invalid) {
       errors.push('MINECRAFT_MAP_UNSAFE_' + label.toUpperCase() + '_COMMAND');
+    }
+    if (label === 'build' && manifest && !matches.some((match) => {
+      if (!match) return false;
+      const [x1,y1,z1,x2,y2,z2] = match.slice(1,7).map(Number);
+      const block = match[7];
+      const probe = manifest.probe;
+      return probe.x >= x1 && probe.x <= x2 && probe.y === y1 && probe.y === y2 &&
+        probe.z === z1 && z1 === z2 && block === probe.block;
+    })) {
+      errors.push('MINECRAFT_MAP_PROBE_COMMAND_MISSING');
     }
   };
   if (buildFile) validateCommands(buildFile.content, 'build');
