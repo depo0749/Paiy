@@ -283,8 +283,6 @@ jobs:
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'assets/paiy_ci_mod/textures/item/paiy_sword.png'
           unzip -p /tmp/paiy-ci-fabric.jar assets/paiy_ci_mod/textures/item/paiy_sword.png | od -An -tx1 -N8 | grep -qi '89 50 4e 47 0d 0a 1a 0a'
           echo "SMOKE: Fabric Gradle build produced a valid JAR with registered sword class, model, language and PNG texture"
-      - name: Smoke test Unity scene project generation and worker validation
-        run: |
           PROJECT="$PROJECT" node -e 'const fs=require("node:fs");const scene={slug:"ci-starter",sceneName:"Paiy CI Starter",objects:[
             {id:"ground",name:"Ground",primitive:"Cube",position:{x:0,y:-0.5,z:0},rotation:{x:0,y:0,z:0},scale:{x:12,y:1,z:12},color:"#64748B"},
             {id:"hero",name:"Hero",primitive:"Capsule",position:{x:0,y:1,z:0},rotation:{x:0,y:0,z:0},scale:{x:1,y:2,z:1},color:"#7C91FF"},
