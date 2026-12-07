@@ -14,6 +14,7 @@ AI destekli modüler geliştirme platformu. Ortak hesap, proje, AI bağlantılar
 - Proje dosyası geçmişi: son 50 revizyonu listeleme ve eski revizyonu yeni sürüm olarak geri yükleme.
 - Çoklu AI görev modları: tekli, paralel, karşılaştırmalı ve ekip (planla, uzman katkıları al, sentezle). Çıktılar görev geçmişinde saklanır; ajanlar dosyalara otomatik yazmaz.
 - Error Center'da başarısız görevleri analiz etme, mevcut küçük kaynak dosyalar için onay bekleyen AI değişiklik taslağı oluşturma, önce/sonra karşılaştırma ve onaylı değişiklikleri yeni dosya revizyonları olarak uygulama.
+- Minecraft Studio ilk Java datapack iş akışı: sürüm/format seçimi, `pack.mcmeta` ve örnek `load` / `tick` / `hello` fonksiyonları üretimi, proje revizyonlarına kaydetme, kalıcı worker üzerinde statik doğrulama ve ZIP dışa aktarma.
 
 ## IDE sandbox
 
@@ -39,10 +40,11 @@ Mevcut veritabanlarında migration dosyalarını sırayla bir kez uygulayın: `0
 - Code-OSS kabuk/masaüstü deneyimi, LSP dil sunucuları, ayrı sekme çubuğu (Monaco dosya modelleri mevcut), etkileşimli terminal, debugger, Git arayüzü ve web canlı önizleme.
 - AI görev orkestrasyonu (tekli, paralel, karşılaştırmalı ve ekip modları) çalışır; ancak ajan çıktıları öneri olarak saklanır. Ajanların ayrı branch/worktree üzerinde doğrudan kod üretmesi, çakışma çözümü ve otomatik merge henüz yok.
 - Error Center için ayrı Git branch/worktree üzerinde AI düzeltmesi, Git diff/merge onayı ve otomatik test/audit trail. Mevcut onay akışı ana proje dosyalarına revision geçmişi ile yazıyor; branch tabanlı birleştirme henüz yok.
-- Unity 3D Studio, gerçek Minecraft runtime/test sunucusu ve 2D/3D Game Studio motor yürütücüleri.
+- Unity 3D Studio ve 2D/3D Game Studio motor yürütücüleri.
+- Minecraft tarafında Fabric/NeoForge mod derleme, plugin/resource-pack üretimi, dünya/schematic editörü, boss/eşya davranışları ve gerçek Minecraft sunucusu/istemcisiyle oyun içi test. Mevcut çalışan Minecraft özelliği yalnızca Java datapack dosya üretimi, statik doğrulama ve ZIP dışa aktarmadır; gerçek oyun testi değildir.
 - AI ajan adımları için kalıcı checkpoint, worker heartbeat, görev logları ve başarısız görevleri yeniden kuyruğa alma uygulanmıştır. Kullanıcı tarafından pause/resume, genel görev/workspace checkpoint-restore, object storage ve otomatik yedekleme henüz yok.
  
-Bu sürümde Unity, Minecraft ve Game Studio kartları henüz çalışan motorlar değildir; bu görevler desteklenmeyen executor nedeniyle `blocked` durumunda görünür. CI, Docker Compose biçimini, frontend/API derlemelerini, API unit testlerini, yüksek önem seviyesindeki npm audit bulgularını ve Node/Python için gerçek Docker sandbox yürütmesini uçtan uca doğrular.
+Unity ve Game Studio kartları henüz çalışan motorlar değildir; bu görevler desteklenmeyen executor nedeniyle `blocked` durumunda görünür. Minecraft Studio'da yalnızca `validate_datapack` görevi çalışır; diğer Minecraft motor/oyun istemcisi görevleri henüz uygulanmamıştır. CI; Docker Compose, web/API derlemeleri, API testleri, Node/Python sandbox yürütmesi ve datapack oluşturma → kalıcı doğrulama görevi → ZIP dışa aktarma akışını uçtan uca doğrular.
 
 ## Üretim güvenliği
 
