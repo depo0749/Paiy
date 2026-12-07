@@ -90,7 +90,7 @@ function Dashboard() {
   const [minecraftTaskId,setMinecraftTaskId]=useState('');
   const [minecraftMapName,setMinecraftMapName]=useState('Paiy Taş Kale Haritası');
   const [minecraftMapNamespace,setMinecraftMapNamespace]=useState('paiy_castle');
-  const [minecraftMapLayers,setMinecraftMapLayers]=useState('SSSSSS\nSSSSSS\nSSSSSS\nSSSSSS\n\nGGGGGG\nG....G\nG.WW.G\nG....G\nGGGGGG');
+  const [minecraftMapLayers,setMinecraftMapLayers]=useState('SSSSSS\nSSSSSS\nSSSSSS\nSSSSSS\nSSSSSS\n\nGGGGGG\nG....G\nG.WW.G\nG....G\nGGGGGG');
   const [minecraftMapPalette,setMinecraftMapPalette]=useState('{"S":"minecraft:stone","G":"minecraft:grass_block","W":"minecraft:oak_planks"}');
   const [minecraftMapDescription,setMinecraftMapDescription]=useState('Paiy katmanlı harita planı');
   const [minecraftMapRoot,setMinecraftMapRoot]=useState('');
