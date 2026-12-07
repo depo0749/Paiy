@@ -9,6 +9,7 @@ import { appendConversationMessage } from './conversations.js';
 import { validateMinecraftDatapack } from './minecraft-datapack.js';
 import { prepareManagedFabricBuild } from './minecraft-fabric.js';
 import { executeFabricModBuild } from './fabric-build-executor.js';
+import { validateMinecraftResourcePack } from './minecraft-resource-pack.js';
 
 type TaskData = { taskId: string; projectId: string; payload: Record<string, unknown> };
 type LogLevel = 'info' | 'warn' | 'error';
@@ -111,6 +112,28 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
         await writeTaskLog(taskId,report.valid?'info':'error',report.valid
           ? 'Datapack doğrulaması başarılı; '+report.checkedFiles+' dosya denetlendi.'
           : 'Datapack doğrulaması '+report.errors.length+' hata ile tamamlandı.');
+        for(const warning of report.warnings)await writeTaskLog(taskId,'warn',warning);
+        return report;
+      }
+
+      if (payload.operation === 'validate_resource_pack' && typeof payload.packRoot === 'string') {
+        const packRoot = payload.packRoot;
+        const prefix = packRoot + '/';
+        await pool.query('UPDATE tasks SET progress=15,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+        await writeTaskLog(taskId,'info','Minecraft resource pack metadata, item model, language and PNG texture denetleniyor.');
+        const workspace = await pool.query(
+          'SELECT path,content FROM project_files WHERE project_id=$1 AND left(path,char_length($2))=$2 ORDER BY path LIMIT 300',
+          [projectId,prefix],
+        );
+        const report = validateMinecraftResourcePack(workspace.rows, packRoot);
+        const status = report.valid ? 'completed' : 'failed';
+        await pool.query(
+          'UPDATE tasks SET status=$1,result=$2,error=$3,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$4',
+          [status,JSON.stringify(report),report.valid?null:'MINECRAFT_RESOURCE_PACK_VALIDATION_FAILED',taskId],
+        );
+        await writeTaskLog(taskId,report.valid?'info':'error',report.valid
+          ? 'Resource Pack doğrulaması başarılı; '+report.checkedFiles+' dosya denetlendi.'
+          : 'Resource Pack doğrulaması '+report.errors.length+' hata ile tamamlandı.');
         for(const warning of report.warnings)await writeTaskLog(taskId,'warn',warning);
         return report;
       }
