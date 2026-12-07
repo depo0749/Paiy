@@ -19,7 +19,7 @@ All other /api routes require a session. Project listing/creation and task acces
 - POST /api/projects: { "name": "My project", "description": "" }
 - POST /api/tasks: { "projectId": "<uuid>", "kind": "build", "payload": {} }
 - GET /api/tasks/:id
-The Redis/BullMQ worker retains retries and stalled-job recovery. Duplicate deliveries use an atomic database claim, so only one worker can execute a task at a time; a running task may be reclaimed only after its heartbeat is stale. Manual retry is restricted to failed tasks, capped at six total attempts and ten manual retries per account per hour. AI background tasks use a single attempt to avoid duplicate paid provider requests; code builds/tests use bounded retries. Unity and Game tasks have no executor yet and are marked `blocked` without retry loops. Minecraft supports `validate_datapack` and `build_fabric` operations; NeoForge, Paper, server and client operations are not implemented. AI tasks use the selected owner's encrypted provider connection. Build/test tasks execute multi-file JavaScript (Node 22) or Python 3.12 projects in short-lived isolated containers. Minecraft datapack validation runs in the same persistent BullMQ worker, so it continues after the browser or desktop client closes.
+The Redis/BullMQ worker retains retries and stalled-job recovery. Duplicate deliveries use an atomic database claim, so only one worker can execute a task at a time; a running task may be reclaimed only after its heartbeat is stale. Manual retry is restricted to failed tasks, capped at six total attempts and ten manual retries per account per hour. AI background tasks use a single attempt to avoid duplicate paid provider requests; code builds/tests use bounded retries. Unity supports the `validate_scene` persistent worker operation; Game tasks still have no engine executor. Minecraft supports `validate_datapack` and `build_fabric` operations; NeoForge, Paper, server and client operations are not implemented. AI tasks use the selected owner's encrypted provider connection. Build/test tasks execute multi-file JavaScript (Node 22) or Python 3.12 projects in short-lived isolated containers. Minecraft datapack validation runs in the same persistent BullMQ worker, so it continues after the browser or desktop client closes.
 - GET /api/projects/:id/chat: load the project's last 200 persisted chat messages.
 - POST /api/projects/:id/chat/messages: { "role": "user|assistant", "content": "...", "connectionId": "optional owned AI connection UUID" } saves a project chat message. Project chat is shared across the user's devices; queued AI task prompts and completed AI results are linked to the same conversation.
 - GET /api/projects/:id/files: list the owner's project source files.
@@ -65,6 +65,16 @@ Minecraft Studio supports Java datapacks, bounded layered-grid map plans, Resour
 
 The datapack validation is static. It does not prove that every command is compatible with the selected Minecraft release and does not load the pack in a real world. The following remain separate work: NeoForge mod compilation, Paper plugin pipeline, general schematic/world editing, NPC/boss behavior, richer item authoring, graphical Minecraft client streaming, and broader gameplay/performance capture. Fabric 26.3 mod builds and isolated mod tests are implemented separately; the map test checks a single target block using a headless client.
 
+
+
+## 3D Studio: Unity scene project starter
+
+- POST /api/projects/:id/unity/scene accepts a slug, sceneName and 1–80 bounded GameObjects. Supported primitives are Cube, Sphere, Capsule, Cylinder, Plane, Light and Camera; object IDs must be unique. Position, rotation and scale are finite and range-limited; color is a six-digit hex value.
+- The endpoint stores a Unity 2022.3.62f1 project starter under `unity/<slug>` using the normal project file revision system. It contains `Assets/Paiy/scene.json`, `Assets/Editor/PaiySceneImporter.cs`, `Packages/manifest.json`, `ProjectSettings/ProjectVersion.txt` and a README.
+- Open the exported project folder in Unity Hub. After it opens, select **Paiy → Import Scene JSON & Save Scene**. The generated Editor importer creates Unity primitive GameObjects and saves `Assets/Scenes/PaiyScene.unity`.
+- POST /api/tasks with `{ "projectId": "<uuid>", "kind": "unity", "payload": { "operation": "validate_scene", "root": "unity/main-scene" } }` queues persistent worker validation for the JSON manifest, object transforms, supported primitives, required project files, importer source and editor version.
+- GET /api/projects/:id/unity/export?root=unity%2Fmain-scene exports the validated project files as a TAR archive with paths relative to the Unity project root.
+- The 3D Studio browser viewport is a lightweight isometric SVG preview. It does not execute the Unity engine, physics, scripts, lighting, animation or Play Mode. Unity Editor batchmode/build/playback, C# script compilation, GPU workers, imported 3D assets and a live Unity view stream are still future integrations.
 
 ## Minecraft Studio: layered map plans and real-world verification
 
