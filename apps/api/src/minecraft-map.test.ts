@@ -81,3 +81,17 @@ test('rejects manually edited fill commands outside the declared map bounds', ()
   assert.equal(report.valid, false);
   assert.ok(report.errors.includes('MINECRAFT_MAP_UNSAFE_BUILD_COMMAND'));
 });
+
+
+test('rejects a probe manifest that points outside the map or disagrees with its palette', () => {
+  const map = createMinecraftMap(options);
+  const edited = map.files.map((file) => {
+    if (!file.path.endsWith('/paiy/map.json')) return file;
+    const manifest = JSON.parse(file.content);
+    manifest.probe = { ...manifest.probe, x: 999999 };
+    return { ...file, content: JSON.stringify(manifest) };
+  });
+  const report = validateMinecraftMap(edited, map.packRoot);
+  assert.equal(report.valid, false);
+  assert.ok(report.errors.includes('MINECRAFT_MAP_MANIFEST_INVALID'));
+});
