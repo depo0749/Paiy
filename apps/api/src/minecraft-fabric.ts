@@ -426,7 +426,7 @@ export function prepareManagedFabricBuild(files: FabricProjectFile[], modRoot: s
     version: report.version, entrypoint: report.entrypoint, modRoot, sword: report.sword!,
   };
   const packageName = metadata.entrypoint.slice(0, metadata.entrypoint.lastIndexOf('.'));
-  const managedItemPath = 'src/main/java/' + packageName.replace(/\\./g, '/') + '/PaiyItems.java';
+  const managedItemPath = 'src/main/java/' + packageName.replace(/\./g, '/') + '/PaiyItems.java';
   const buildFiles: Array<{ path: string; content: string | Buffer }> = [
     { path: 'settings.gradle', content: makeSettingsGradle() },
     { path: 'build.gradle', content: makeBuildGradle(metadata.modId) },
