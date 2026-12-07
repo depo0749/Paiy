@@ -27,7 +27,7 @@ export function createTar(files: SandboxFile[]): Buffer {
 
     const header = Buffer.alloc(512);
     header.write(name, 0, 100, 'ascii');
-    writeOctal(header, 100, 8, 0o644);
+    writeOctal(header, 100, 8, 0o444);
     writeOctal(header, 108, 8, 65534);
     writeOctal(header, 116, 8, 65534);
     writeOctal(header, 124, 12, content.length);
