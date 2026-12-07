@@ -206,20 +206,22 @@ function crc32(data: Buffer): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-export function buildMinecraftDatapackZip(files: MinecraftFile[], packRoot: string): Buffer {
-  if (!packRootPattern.test(packRoot) || normalizeProjectPath(packRoot) !== packRoot) throw new Error('INVALID_DATAPACK_ROOT');
+export type MinecraftArchiveFile = { path: string; content: string | Buffer };
+
+export function buildMinecraftPackZip(files: MinecraftArchiveFile[], packRoot: string): Buffer {
+  if (!normalizeProjectPath(packRoot) || normalizeProjectPath(packRoot) !== packRoot) throw new Error('INVALID_MINECRAFT_PACK_ROOT');
   const prefix = packRoot + '/';
   const selected = files.filter((file) => file.path.startsWith(prefix)).sort((a, b) => a.path.localeCompare(b.path));
   if (!selected.some((file) => file.path === prefix + 'pack.mcmeta')) throw new Error('MISSING_PACK_MCMETA');
-  if (!selected.length || selected.length > 300) throw new Error('DATAPACK_FILE_COUNT_LIMIT');
+  if (!selected.length || selected.length > 300) throw new Error('MINECRAFT_PACK_FILE_COUNT_LIMIT');
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
   let localOffset = 0;
   for (const file of selected) {
     const relativePath = file.path.slice(prefix.length);
-    if (!normalizeProjectPath(relativePath)) throw new Error('INVALID_DATAPACK_ZIP_PATH');
+    if (!normalizeProjectPath(relativePath)) throw new Error('INVALID_MINECRAFT_PACK_ZIP_PATH');
     const name = Buffer.from(relativePath, 'utf8');
-    const data = Buffer.from(file.content, 'utf8');
+    const data = Buffer.isBuffer(file.content) ? file.content : Buffer.from(file.content, 'utf8');
     const checksum = crc32(data);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
@@ -267,4 +269,9 @@ export function buildMinecraftDatapackZip(files: MinecraftFile[], packRoot: stri
   end.writeUInt32LE(localOffset, 16);
   end.writeUInt16LE(0, 20);
   return Buffer.concat([...localParts, centralDirectory, end]);
+}
+
+export function buildMinecraftDatapackZip(files: MinecraftFile[], packRoot: string): Buffer {
+  if (!packRootPattern.test(packRoot) || normalizeProjectPath(packRoot) !== packRoot) throw new Error('INVALID_DATAPACK_ROOT');
+  return buildMinecraftPackZip(files, packRoot);
 }
