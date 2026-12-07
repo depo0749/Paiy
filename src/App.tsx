@@ -416,6 +416,81 @@ function Dashboard() {
       setNotice('Görev yeniden kuyruğa alındı. AI görevlerinde kaydedilmiş checkpoint adımları kullanılacak.');
     }catch(e){setNotice(e instanceof Error?e.message:'Görev yeniden başlatılamadı.');}
   };
+  const selectedUnityObject=unityObjects.find(object=>object.id===unitySelectedObjectId)||null;
+  const updateUnityObject=(id:string,patch:Partial<UnitySceneObject>)=>{
+    setUnityObjects(items=>items.map(item=>item.id===id?{...item,...patch}:item));
+  };
+  const updateUnityVector=(id:string,key:'position'|'rotation'|'scale',axis:'x'|'y'|'z',value:number)=>{
+    setUnityObjects(items=>items.map(item=>item.id===id?{...item,[key]:{...item[key],[axis]:value}}:item));
+  };
+  const addUnityObject=(primitive:UnityPrimitive)=>{
+    const id='obj-'+Date.now().toString(36)+'-'+String(unityObjects.length+1);
+    const name=primitive+' '+(unityObjects.filter(item=>item.primitive===primitive).length+1);
+    const defaults:Record<UnityPrimitive,{scale:UnityVector3;color:string}> = {
+      Cube:{scale:{x:1,y:1,z:1},color:'#6E86A7'},
+      Sphere:{scale:{x:1,y:1,z:1},color:'#6F8FFF'},
+      Capsule:{scale:{x:1,y:2,z:1},color:'#7B9BD5'},
+      Cylinder:{scale:{x:1,y:1,z:1},color:'#6B9A8C'},
+      Plane:{scale:{x:5,y:0.1,z:5},color:'#657C72'},
+      Light:{scale:{x:1,y:1,z:1},color:'#FFE3A4'},
+      Camera:{scale:{x:1,y:1,z:1},color:'#D1D8E3'},
+    };
+    const next:UnitySceneObject={id,name,primitive,position:{x:0,y:primitive==='Light'?4:0,z:0},rotation:{x:0,y:0,z:0},...defaults[primitive]};
+    setUnityObjects(items=>[...items,next]);setUnitySelectedObjectId(id);
+  };
+  const saveUnitySceneProject=async()=>{
+    if(unityBusy)return;
+    if(!unityProjectId){setNotice('Unity sahnesi kaydetmek için önce bir proje seç.');return;}
+    setUnityBusy(true);
+    try{
+      const r=await fetch(API+'/api/projects/'+unityProjectId+'/unity/scene',{
+        method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({slug:unitySceneSlug,sceneName:unitySceneName,objects:unityObjects}),
+      });
+      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Unity sahnesi kaydedilemedi.');
+      setUnitySceneRoot(d.root);setUnitySceneFiles(d.files||[]);setUnityValidationTaskId('');
+      setNotice(d.sceneName+' sahnesi proje dosya sürümlerine kaydedildi. '+d.objectCount+' GameObject hazır; Unity Editor importer dosyası üretildi.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Unity sahnesi kaydedilemedi.');}
+    finally{setUnityBusy(false);}
+  };
+  const validateUnitySceneProject=async()=>{
+    if(unityBusy)return;
+    if(!unityProjectId||!unitySceneRoot){setNotice('Önce Unity sahnesini proje alanına kaydet.');return;}
+    setUnityBusy(true);
+    try{
+      const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        projectId:unityProjectId,kind:'unity',payload:{operation:'validate_scene',root:unitySceneRoot}
+      })});
+      const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Unity sahne doğrulaması başlatılamadı.');
+      const project=projects.find(item=>item.id===unityProjectId);
+      setUnityValidationTaskId(d.task.id);setSelectedTaskId(d.task.id);
+      setCloudTasks(tasks=>[{id:d.task.id,projectId:unityProjectId,projectName:project?.name||'Proje',kind:'unity',operation:'validate_scene',status:'queued',createdAt:new Date().toISOString()},...tasks]);
+      setNotice('Unity sahne manifesti, GameObject türleri ve importer dosyaları kalıcı worker kuyruğuna alındı.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Unity doğrulaması başlatılamadı.');}
+    finally{setUnityBusy(false);}
+  };
+  const downloadUnityProject=async()=>{
+    if(!unityProjectId||!unitySceneRoot){setNotice('Önce dışa aktarılacak Unity sahnesini kaydet.');return;}
+    setUnityBusy(true);
+    try{
+      const r=await fetch(API+'/api/projects/'+unityProjectId+'/unity/export?root='+encodeURIComponent(unitySceneRoot),{credentials:'include'});
+      if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.message||d.error||'Unity proje arşivi hazırlanamadı. Önce doğrulamayı çalıştır.');}
+      const blob=await r.blob();const url=URL.createObjectURL(blob);const link=document.createElement('a');
+      link.href=url;link.download=unitySceneRoot.split('/').pop()+'.tar';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+      setNotice('Unity proje TAR arşivi hazır. Unity Hub ile çıkardığın klasörü açabilirsin.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Unity projesi dışa aktarılamadı.');}
+    finally{setUnityBusy(false);}
+  };
+  const openUnityProjectFile=async(path:string)=>{
+    if(!unityProjectId)return;
+    try{
+      const r=await fetch(API+'/api/projects/'+unityProjectId+'/files',{credentials:'include'});
+      const d=await r.json();if(!r.ok)throw new Error(d.error||'Proje dosyaları alınamadı.');
+      const file=(d.files||[]).find((item:{path:string})=>item.path===path);
+      if(!file)throw new Error('Dosya bulunamadı: '+path);
+      setIdeProjectId(unityProjectId);setIdeFiles((d.files||[]).map((item:{path:string})=>item.path));setIdePath(path);setIdeCode(file.content);setActive('IDE Studio');
+    }catch(e){setNotice(e instanceof Error?e.message:'Unity dosyası açılamadı.');}
+  };
   const createMinecraftDatapack=async()=>{
     if(minecraftBusy)return;
     if(!minecraftProjectId){setNotice('Önce Minecraft için bir proje seç.');return;}
