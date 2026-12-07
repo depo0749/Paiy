@@ -108,9 +108,10 @@ function Dashboard() {
       .then(d=>{
         if(!alive)return;
         const all=(d.files||[]) as {path:string;content:string}[];
-        const roots=all.filter(file=>/^datapacks\\/[^/]+\\/pack\\.mcmeta$/.test(file.path)).map(file=>file.path.slice(0,-'/pack.mcmeta'.length));
-        setMinecraftFiles(all.filter(file=>!minecraftPackRoot||file.path.startsWith(minecraftPackRoot+'/')).map(file=>file.path));
-        if(!minecraftPackRoot||!roots.includes(minecraftPackRoot))setMinecraftPackRoot(roots[0]||'');
+        const roots=all.filter(file=>file.path.startsWith('datapacks/')&&file.path.endsWith('/pack.mcmeta')).map(file=>file.path.slice(0,-'/pack.mcmeta'.length));
+        const selectedRoot=minecraftPackRoot&&roots.includes(minecraftPackRoot)?minecraftPackRoot:(roots[0]||'');
+        setMinecraftPackRoot(selectedRoot);
+        setMinecraftFiles(selectedRoot?all.filter(file=>file.path.startsWith(selectedRoot+'/')).map(file=>file.path):[]);
       })
       .catch(e=>{if(alive)setNotice(e instanceof Error?e.message:'Minecraft dosyaları yüklenemedi.');});
     return()=>{alive=false;};
