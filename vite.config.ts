@@ -13,7 +13,7 @@ export default defineConfig({
   preview: {
     // Railway's health checker calls the service through an internal host header.
     // This is a static asset server, so accept the platform-generated host.
-    allowedHosts: true,
+    allowedHosts: true, // Includes Railway's internal health-check host header.
   },
   build: {
     chunkSizeWarningLimit: 4000,
