@@ -283,6 +283,47 @@ jobs:
           unzip -Z1 /tmp/paiy-ci-fabric.jar | grep -qx 'assets/paiy_ci_mod/textures/item/paiy_sword.png'
           unzip -p /tmp/paiy-ci-fabric.jar assets/paiy_ci_mod/textures/item/paiy_sword.png | od -An -tx1 -N8 | grep -qi '89 50 4e 47 0d 0a 1a 0a'
           echo "SMOKE: Fabric Gradle build produced a valid JAR with registered sword class, model, language and PNG texture"
+      - name: Smoke test Unity scene project generation and worker validation
+        run: |
+          PROJECT="$PROJECT" node -e 'const fs=require("node:fs");const scene={slug:"ci-starter",sceneName:"Paiy CI Starter",objects:[
+            {id:"ground",name:"Ground",primitive:"Cube",position:{x:0,y:-0.5,z:0},rotation:{x:0,y:0,z:0},scale:{x:12,y:1,z:12},color:"#64748B"},
+            {id:"hero",name:"Hero",primitive:"Capsule",position:{x:0,y:1,z:0},rotation:{x:0,y:0,z:0},scale:{x:1,y:2,z:1},color:"#7C91FF"},
+            {id:"light",name:"Key Light",primitive:"Light",position:{x:2,y:6,z:-2},rotation:{x:35,y:30,z:0},scale:{x:1,y:1,z:1},color:"#FFF0C2"},
+            {id:"camera",name:"Main Camera",primitive:"Camera",position:{x:4,y:3,z:-6},rotation:{x:15,y:145,z:0},scale:{x:1,y:1,z:1},color:"#FFFFFF"}
+          ]};fs.writeFileSync("/tmp/paiy-unity-scene.json",JSON.stringify(scene));'
+          UNITY_SCENE_STATUS=$(curl -sS -o /tmp/paiy-unity-scene-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-unity-scene.json "http://localhost:4000/api/projects/$PROJECT/unity/scene")
+          if [ "$UNITY_SCENE_STATUS" != 201 ]; then echo "Unity scene creation failed ($UNITY_SCENE_STATUS): $(cat /tmp/paiy-unity-scene-response.json)"; exit 1; fi
+          UNITY_ROOT=$(jq -r '.root' /tmp/paiy-unity-scene-response.json)
+          test "$UNITY_ROOT" = "unity/ci-starter"
+          jq -e '.objectCount==4 and .editorVersion=="2022.3.62f1" and (.files|length)==5' /tmp/paiy-unity-scene-response.json >/dev/null
+          echo "SMOKE: Unity scene manifest and Editor importer saved"
+          PROJECT="$PROJECT" UNITY_ROOT="$UNITY_ROOT" node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-unity-validation-task.json",JSON.stringify({projectId:process.env.PROJECT,kind:"unity",payload:{operation:"validate_scene",root:process.env.UNITY_ROOT}}));'
+          UNITY_TASK_STATUS=$(curl -sS -o /tmp/paiy-unity-task-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-unity-validation-task.json http://localhost:4000/api/tasks)
+          if [ "$UNITY_TASK_STATUS" != 202 ]; then echo "Unity validation enqueue failed ($UNITY_TASK_STATUS): $(cat /tmp/paiy-unity-task-response.json)"; exit 1; fi
+          TASK=$(jq -r '.task.id' /tmp/paiy-unity-task-response.json)
+          STATUS=queued
+          for attempt in $(seq 1 60); do
+            LIST_STATUS=$(curl -sS -o /tmp/paiy-task-list.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt http://localhost:4000/api/tasks)
+            if [ "$LIST_STATUS" != 200 ]; then echo "Unity task poll failed ($LIST_STATUS): $(cat /tmp/paiy-task-list.json)"; exit 1; fi
+            STATUS=$(jq -r --arg id "$TASK" '[.tasks[] | select(.id==$id) | .status][0] // "missing"' /tmp/paiy-task-list.json)
+            [ "$STATUS" = "completed" ] && break
+            [ "$STATUS" = "failed" ] && break
+            sleep 2
+          done
+          if [ "$STATUS" != "completed" ]; then
+            curl -sS -b /tmp/paiy-ci-cookies.txt "http://localhost:4000/api/tasks/$TASK" -o /tmp/paiy-unity-task-detail.json || true
+            curl -sS -b /tmp/paiy-ci-cookies.txt "http://localhost:4000/api/tasks/$TASK/logs" -o /tmp/paiy-unity-task-logs.json || true
+            echo "Unity scene validation failed (status=$STATUS). Task: $(cat /tmp/paiy-unity-task-detail.json 2>/dev/null || true). Logs: $(cat /tmp/paiy-unity-task-logs.json 2>/dev/null || true)"
+            exit 1
+          fi
+          jq -e --arg id "$TASK" '.tasks[] | select(.id==$id and .status=="completed" and .result.valid==true and .result.objectCount==4 and .result.checkedFiles==5)' /tmp/paiy-task-list.json >/dev/null
+          echo "SMOKE: persistent Unity scene validation passed"
+          curl -fsS -b /tmp/paiy-ci-cookies.txt --get --data-urlencode "root=$UNITY_ROOT" "http://localhost:4000/api/projects/$PROJECT/unity/export" -o /tmp/paiy-unity-project.tar
+          tar -tf /tmp/paiy-unity-project.tar >/tmp/paiy-unity-tar-list.txt
+          grep -qx 'Assets/Paiy/scene.json' /tmp/paiy-unity-tar-list.txt
+          grep -qx 'Assets/Editor/PaiySceneImporter.cs' /tmp/paiy-unity-tar-list.txt
+          grep -qx 'ProjectSettings/ProjectVersion.txt' /tmp/paiy-unity-tar-list.txt
+          echo "SMOKE: Unity project TAR export contains scene, importer and project settings"
       - name: Build web app
         run: |
           npm install
