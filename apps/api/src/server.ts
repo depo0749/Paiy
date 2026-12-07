@@ -3,6 +3,7 @@ import cors from 'cors';import cookieParser from 'cookie-parser';import jwt from
 import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {PoolClient} from 'pg';
 import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,executeAIWorkflow,type AIMessage} from './ai.js';import {createProjectBackup,diffSnapshot} from './backups.js';import {attachTerminalServer} from './terminal.js';import {parseAIProposal,parseAIProposalCandidates,type AIProposalAgentCandidate} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';import {normalizeCodeEntrypoint} from './runtime-validation.js';
 import {createMinecraftDatapack,buildMinecraftDatapackZip,validateMinecraftDatapack} from './minecraft-datapack.js';
+import {createMinecraftMap,validateMinecraftMap} from './minecraft-map.js';
 import {createFabricModProject,FABRIC_PROFILE} from './minecraft-fabric.js';
 import {createMinecraftResourcePack,validateMinecraftResourcePack,buildMinecraftResourcePackZip} from './minecraft-resource-pack.js';
 import {executeMinecraftServerTest} from './minecraft-test-executor.js';
@@ -279,6 +280,15 @@ const minecraftDatapackInputSchema=z.object({
  targetVersion:z.string().trim().regex(/^[A-Za-z0-9._+-]{1,32}$/),
  dataPackFormat:z.string().trim().regex(/^\d+(?:\.\d+)?$/),
 });
+const minecraftMapInputSchema=z.object({
+ name:z.string().trim().min(1).max(80),
+ namespace:z.string().trim().regex(/^[a-z0-9_]{1,48}$/),
+ description:z.string().trim().min(1).max(256),
+ targetVersion:z.string().trim().regex(/^[A-Za-z0-9._+-]{1,32}$/),
+ dataPackFormat:z.string().trim().regex(/^\d+(?:\.\d+)?$/),
+ layers:z.string().min(1).max(16*1024),
+ palette:z.record(z.string(),z.string()).refine(value=>Object.keys(value).length>=1&&Object.keys(value).length<=12),
+});
 const fabricModInputSchema=z.object({
  name:z.string().trim().min(1).max(80),
  modId:z.string().trim().regex(/^[a-z][a-z0-9_]{0,63}$/),
@@ -379,6 +389,46 @@ app.post('/api/projects/:id/minecraft/datapack',async(req,res,next)=>{
   next(e);
  }finally{client.release();}
 });
+app.post('/api/projects/:id/minecraft/map',async(req,res,next)=>{
+ const parsed=minecraftMapInputSchema.safeParse(req.body);
+ if(!parsed.success){res.status(400).json({error:'VALIDATION_ERROR',details:parsed.error.flatten()});return;}
+ let generated;
+ try{generated=createMinecraftMap(parsed.data);}
+ catch(e){res.status(400).json({error:e instanceof Error?e.message:'INVALID_MINECRAFT_MAP_INPUT'});return;}
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const owned=await client.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2 FOR UPDATE',[req.params.id,res.locals.userId]);
+  if(!owned.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  const prefix=generated.packRoot+'/';
+  const existing=await client.query('SELECT path FROM project_files WHERE project_id=$1 AND left(path,char_length($2))=$2 LIMIT 1',[req.params.id,prefix]);
+  if(existing.rowCount){await client.query('ROLLBACK');res.status(409).json({error:'MINECRAFT_MAP_PATH_ALREADY_EXISTS',message:'Bu harita datapack klasörü projede zaten var. Farklı bir namespace seç.'});return;}
+  for(const file of generated.files)await persistVersionedFile(client,req.params.id,res.locals.userId,file.path,file.content);
+  await client.query('COMMIT');
+  res.status(201).json({packRoot:generated.packRoot,files:generated.files.map(file=>file.path),manifest:generated.manifest,buildCommands:generated.buildCommands,clearCommands:generated.clearCommands});
+ }catch(e){
+  await client.query('ROLLBACK').catch(()=>undefined);
+  if(e instanceof Error&&e.message==='PROJECT_FILE_QUOTA_EXCEEDED'){res.status(413).json({error:e.message});return;}
+  next(e);
+ }finally{client.release();}
+});
+app.get('/api/projects/:id/minecraft/map/export',async(req,res,next)=>{
+ const packRoot=typeof req.query.packRoot==='string'?req.query.packRoot:'';
+ if(!/^datapacks\/[a-z0-9_.-]{1,48}_map_datapack$/.test(packRoot)||normalizeProjectPath(packRoot)!==packRoot){res.status(400).json({error:'INVALID_MINECRAFT_MAP_ROOT'});return;}
+ try{
+  const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
+  if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  const q=await pool.query('SELECT path,content FROM project_files WHERE project_id=$1 AND left(path,char_length($2))=$2 ORDER BY path LIMIT 300',[req.params.id,packRoot+'/']);
+  const report=validateMinecraftMap(q.rows,packRoot);
+  if(!report.valid){res.status(422).json({error:'MINECRAFT_MAP_VALIDATION_FAILED',report});return;}
+  const archive=buildMinecraftDatapackZip(q.rows,packRoot);
+  const filename=packRoot.slice('datapacks/'.length)+'.zip';
+  res.setHeader('Content-Type','application/zip');
+  res.setHeader('Content-Disposition','attachment; filename="'+filename+'"');
+  res.setHeader('Content-Length',String(archive.length));
+  res.status(200).send(archive);
+ }catch(e){next(e);}
+});
 app.get('/api/projects/:id/minecraft/datapack/export',async(req,res,next)=>{
  const packRoot=typeof req.query.packRoot==='string'?req.query.packRoot:'';
  if(!/^datapacks\/[a-z0-9_.-]{1,64}_datapack$/.test(packRoot)||normalizeProjectPath(packRoot)!==packRoot){res.status(400).json({error:'INVALID_DATAPACK_ROOT'});return;}
@@ -457,7 +507,17 @@ app.post('/api/tasks',async(req,res,next)=>{const p=taskSchema.safeParse(req.bod
 }
 if(kind==='minecraft'){
  const operation=payload.operation;
- if(operation==='validate_datapack'){
+ if(operation==='validate_map'||operation==='test_map'){
+  const packRoot=typeof payload.packRoot==='string'?normalizeProjectPath(payload.packRoot):null;
+  if(!packRoot||!/^datapacks\/[a-z0-9_.-]{1,48}_map_datapack$/.test(packRoot)){
+   res.status(400).json({error:'INVALID_MINECRAFT_TASK',message:'Harita doğrulaması için geçerli bir map datapack klasörü seçmelisin.'});return;
+  }
+  if(operation==='test_map'&&payload.eulaAccepted!==true){
+   res.status(400).json({error:'MINECRAFT_EULA_ACCEPTANCE_REQUIRED',message:'Gerçek Minecraft test sunucusunu başlatmadan önce EULA onayı gereklidir.'});return;
+  }
+  payload.packRoot=packRoot;
+ }else if(operation==='validate_datapack'){
+
   const packRoot=typeof payload.packRoot==='string'?normalizeProjectPath(payload.packRoot):null;
   let remainder='';if(packRoot&&packRoot.startsWith('datapacks/'))remainder=packRoot.slice('datapacks/'.length);
   if(!remainder||!/^[a-z0-9_.-]{1,64}_datapack$/.test(remainder)){res.status(400).json({error:'INVALID_MINECRAFT_TASK',message:'Minecraft doğrulaması için geçerli bir datapack klasörü seçmelisin.'});return;}

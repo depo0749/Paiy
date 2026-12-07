@@ -75,3 +75,45 @@ test('ignores malformed or missing machine-readable client reports', () => {
   assert.equal(parseMinecraftClientReport('no marker'), null);
   assert.equal(parseMinecraftClientReport('PAIY_MC_TEST_RESULT={invalid'), null);
 });
+
+
+test('passes a real-world map check only when the expected block is read at its probe coordinate', () => {
+  const serverLogs = 'Done (3.2s)! For help, type "help"';
+  const clientLogs = 'PAIY_MC_TEST_RESULT=' + JSON.stringify({
+    loggedIn: true,
+    spawned: true,
+    username: 'PaiyTest',
+    mapBlockName: 'stone',
+    mapBlockVerified: true,
+  });
+  const report = summarizeMinecraftServerTest({
+    mapProbe: { block: 'minecraft:stone' },
+    serverLogs,
+    clientLogs,
+    clientInstalled: true,
+    clientExitCode: 0,
+    durationMs: 5000,
+  });
+  assert.equal(report.passed, true);
+  assert.equal(report.modLoaded, true);
+  assert.equal(report.mapBlockVerified, true);
+  assert.equal(report.mapBlockName, 'stone');
+  assert.equal(report.mapExpectedBlock, 'minecraft:stone');
+  assert.equal(report.customItemRegistered, false);
+});
+
+test('rejects a map whose client reads a different block or cannot verify the placement', () => {
+  const report = summarizeMinecraftServerTest({
+    mapProbe: { block: 'minecraft:stone' },
+    serverLogs: 'Done (3.2s)! For help, type "help"',
+    clientLogs: 'PAIY_MC_TEST_RESULT=' + JSON.stringify({
+      loggedIn: true, spawned: true, mapBlockName: 'dirt', mapBlockVerified: false,
+    }),
+    clientInstalled: true,
+    clientExitCode: 1,
+    durationMs: 5000,
+  });
+  assert.equal(report.passed, false);
+  assert.equal(report.mapBlockVerified, false);
+  assert.match(report.error ?? '', /MINECRAFT_MAP_BLOCK_NOT_VERIFIED/);
+});

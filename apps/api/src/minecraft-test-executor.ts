@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { createTar } from './sandbox-archive.js';
+import { normalizeProjectPath } from './project-files.js';
 import { FABRIC_PROFILE } from './minecraft-fabric.js';
 import { summarizeMinecraftServerTest, type MinecraftServerTestReport } from './minecraft-test-report.js';
 
@@ -12,10 +13,17 @@ const clientInstallTimeoutMs = 6 * 60_000;
 const clientConnectTimeoutMs = 90_000;
 const outputLimit = 120 * 1024;
 
+export type MinecraftMapTestInput = {
+  folder: string;
+  functionId: string;
+  files: Array<{ path: string; content: string }>;
+  probe: { x: number; y: number; z: number; block: string };
+};
 export type MinecraftServerTestInput = {
   taskId: string;
-  modId: string;
-  modJar: Buffer;
+  modId?: string;
+  modJar?: Buffer;
+  datapack?: MinecraftMapTestInput;
   eulaAccepted: boolean;
 };
 
@@ -27,6 +35,14 @@ function isSafeModId(value: string): boolean {
   return /^[a-z][a-z0-9_]{0,63}$/.test(value);
 }
 
+function offlinePlayerUuid(username: string): string {
+  const bytes = createHash('md5').update('OfflinePlayer:' + username).digest();
+  bytes[6] = (bytes[6] & 0x0f) | 0x30;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20);
+}
+
 function assertJar(bytes: Buffer, label: string, maximumBytes: number): void {
   if (bytes.length < 4 || bytes.length > maximumBytes ||
       bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) {
@@ -34,8 +50,8 @@ function assertJar(bytes: Buffer, label: string, maximumBytes: number): void {
   }
 }
 
-function buildClientScript(): string {
-  return [
+function buildClientScript(mapMode: boolean): string {
+  const script = [
     "'use strict';",
     "const mineflayer = require('@wp2508/mineflayer');",
     "const expectedItem = process.env.PAIY_EXPECTED_ITEM || '';",
@@ -68,16 +84,31 @@ function buildClientScript(): string {
     "  result.username = String(bot.username || 'PaiyTest');",
     "  const itemNames = Object.keys((bot.registry && bot.registry.itemsByName) || {});",
     "  const bareItemName = expectedItem.split(':').pop() || expectedItem;",
-    "  result.customItemRegistered = itemNames.includes(expectedItem) || itemNames.includes(bareItemName) || itemNames.some((name) => name.endsWith(':paiy_sword'));",
+    "  result.customItemRegistered = Boolean(expectedItem) && (itemNames.includes(expectedItem) || itemNames.includes(bareItemName) || itemNames.some((name) => name.endsWith(':paiy_sword')));",
     "  try { bot.chat('paiy-integration-client-ready'); } catch {}",
-    "  setTimeout(() => { try { bot.quit(); } catch { finish(0); } }, 2500);",
+    ...(mapMode ? [
+      "  bot.chat('/reload');",
+      "  setTimeout(() => {",
+      "    bot.chat('/function ' + process.env.PAIY_MAP_FUNCTION);",
+      "    setTimeout(() => {",
+      "      const origin = bot.entity.position.floored();",
+      "      const target = origin.offset(Number(process.env.PAIY_MAP_X), Number(process.env.PAIY_MAP_Y), Number(process.env.PAIY_MAP_Z));",
+      "      const block = bot.blockAt(target);",
+      "      result.mapBlockName = String(block && block.name || 'unknown');",
+      "      result.mapBlockVerified = result.mapBlockName === String(process.env.PAIY_MAP_BLOCK || '').split(':').pop();",
+      "      try { bot.quit(); } catch { finish(result.mapBlockVerified ? 0 : 1, result.error); }",
+      "    }, 3500);",
+      "  }, 2500);",
+    ] : [
+      "  setTimeout(() => { try { bot.quit(); } catch { finish(0); } }, 2500);",
+    ]),
     "});",
     "bot.on('kicked', (reason) => { result.kickReason = String(reason).slice(0, 500); });",
     "bot.on('error', (error) => { result.error = String(error && error.message || error).slice(0, 500); });",
-    "bot.once('end', () => finish(result.spawned ? 0 : 1, result.error));",
-  ].join('\n');
+    "bot.once('end', () => finish(result.spawned && (!process.env.PAIY_MAP_FUNCTION || result.mapBlockVerified) ? 0 : 1, result.error));",
+  ];
+  return script.join('\n');
 }
-
 function engineUrl(): string {
   return config.SANDBOX_DOCKER_HOST.replace(/\/$/, '') + apiPrefix;
 }
@@ -305,8 +336,35 @@ async function provisionClientModules(clientVolume: string, clientImage: string,
 
 export async function executeMinecraftServerTest(input: MinecraftServerTestInput): Promise<MinecraftServerTestReport> {
   if (!input.eulaAccepted) throw new Error('MINECRAFT_EULA_ACCEPTANCE_REQUIRED');
-  if (!isUuid(input.taskId) || !isSafeModId(input.modId)) throw new Error('MINECRAFT_TEST_INVALID_TASK_OR_MOD_ID');
-  assertJar(input.modJar, 'MOD_JAR', 25 * 1024 * 1024);
+  if (!isUuid(input.taskId) || Boolean(input.modJar) === Boolean(input.datapack)) {
+    throw new Error('MINECRAFT_TEST_INVALID_TASK_OR_MODE');
+  }
+  if (input.modJar) {
+    if (!input.modId || !isSafeModId(input.modId)) throw new Error('MINECRAFT_TEST_INVALID_TASK_OR_MOD_ID');
+    assertJar(input.modJar, 'MOD_JAR', 25 * 1024 * 1024);
+  }
+  if (input.datapack) {
+    const pack = input.datapack;
+    if (!/^[a-z0-9_]{1,48}_map_datapack$/.test(pack.folder) ||
+        !/^[a-z0-9_]{1,48}_map:[a-z0-9_/-]{1,100}$/.test(pack.functionId) ||
+        pack.functionId.includes('..') || !Array.isArray(pack.files) ||
+        pack.files.length < 1 || pack.files.length > 300 ||
+        !/^minecraft:[a-z0-9_]{1,64}$/.test(pack.probe.block) ||
+        ![pack.probe.x,pack.probe.y,pack.probe.z].every(Number.isInteger)) {
+      throw new Error('MINECRAFT_TEST_INVALID_MAP_PACKAGE');
+    }
+    let totalBytes = 0;
+    for (const file of pack.files) {
+      if (!normalizeProjectPath(file.path) || normalizeProjectPath(file.path) !== file.path ||
+          typeof file.content !== 'string' || Buffer.byteLength(file.content,'utf8') > 200 * 1024) {
+        throw new Error('MINECRAFT_TEST_INVALID_MAP_FILE');
+      }
+      totalBytes += Buffer.byteLength(file.content,'utf8');
+    }
+    if (totalBytes > 5 * 1024 * 1024 || !pack.files.some(file=>file.path==='pack.mcmeta')) {
+      throw new Error('MINECRAFT_TEST_MAP_SIZE_OR_METADATA_INVALID');
+    }
+  }
 
   const startedAt = Date.now();
   const clientUsername = 'PaiyTest';
@@ -344,10 +402,13 @@ export async function executeMinecraftServerTest(input: MinecraftServerTestInput
     const launcherJar = Buffer.from(await launcherResponse.arrayBuffer());
     assertJar(launcherJar, 'FABRIC_SERVER_LAUNCHER', 32 * 1024 * 1024);
 
-    const apiVersion = FABRIC_PROFILE.fabricApiVersion;
-    const encodedApiVersion = encodeURIComponent(apiVersion);
-    const apiBase = 'https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/' + encodedApiVersion + '/fabric-api-' + encodedApiVersion;
-    const fabricApiJar = await downloadVerifiedJar(apiBase + '.jar', apiBase + '.jar.sha256', 'FABRIC_API', 20 * 1024 * 1024);
+    let fabricApiJar: Buffer | undefined;
+    if (input.modJar) {
+      const apiVersion = FABRIC_PROFILE.fabricApiVersion;
+      const encodedApiVersion = encodeURIComponent(apiVersion);
+      const apiBase = 'https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/' + encodedApiVersion + '/fabric-api-' + encodedApiVersion;
+      fabricApiJar = await downloadVerifiedJar(apiBase + '.jar', apiBase + '.jar.sha256', 'FABRIC_API', 20 * 1024 * 1024);
+    }
 
     // Deterministic names make retries clean up a previous worker's abandoned test resources.
     await removeContainer(stagingName);
@@ -384,6 +445,7 @@ export async function executeMinecraftServerTest(input: MinecraftServerTestInput
     const baseArchive = createTar([
       { path: 'fabric-server-launch.jar', content: launcherJar },
       { path: 'eula.txt', content: 'eula=true\n' },
+      { path: 'ops.json', content: JSON.stringify([{uuid:offlinePlayerUuid(clientUsername),name:clientUsername,level:4,bypassesPlayerLimit:false}],null,2)+'\n' },
       { path: 'server.properties', content: [
         'online-mode=false', 'view-distance=4', 'simulation-distance=4', 'difficulty=peaceful',
         'gamemode=creative', 'motd=Paiy Isolated Test', 'max-players=2', 'spawn-protection=0',
@@ -396,7 +458,7 @@ export async function executeMinecraftServerTest(input: MinecraftServerTestInput
       headers: { 'Content-Type': 'application/x-tar', 'Content-Length': String(baseArchive.length) },
       body: new Uint8Array(baseArchive),
     }, 30_000);
-    await execInContainer(stagingId, ['/bin/sh', '-lc', 'mkdir -p /data/mods && chmod 0777 /data']);
+    await execInContainer(stagingId, ['/bin/sh', '-lc', 'mkdir -p /data/mods /data/world/datapacks && chmod 0777 /data']);
     await removeContainer(stagingId);
     stagingId = undefined;
 
@@ -429,16 +491,28 @@ export async function executeMinecraftServerTest(input: MinecraftServerTestInput
     if (!bootstrap.ready) throw new Error('MINECRAFT_TEST_FABRIC_SERVER_BOOTSTRAP_FAILED');
 
     // Project mod code is copied only after the networked bootstrap is finished.
-    const modsArchive = createTar([
-      { path: 'mods/fabric-api.jar', content: fabricApiJar },
-      { path: 'mods/paiy-project-mod.jar', content: input.modJar },
-    ]);
+    const integrationFiles: Array<{path:string;content:string|Buffer}> = [];
+    if (input.modJar && fabricApiJar) {
+      integrationFiles.push(
+        { path: 'mods/fabric-api.jar', content: fabricApiJar },
+        { path: 'mods/paiy-project-mod.jar', content: input.modJar },
+      );
+    }
+    if (input.datapack) {
+      for (const file of input.datapack.files) {
+        integrationFiles.push({
+          path: 'world/datapacks/' + input.datapack.folder + '/' + file.path,
+          content: file.content,
+        });
+      }
+    }
+    const modsArchive = createTar(integrationFiles);
     await dockerRequest('/containers/' + encodeURIComponent(bootstrapId) + '/archive?path=%2Fdata', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/x-tar', 'Content-Length': String(modsArchive.length) },
       body: new Uint8Array(modsArchive),
     }, 30_000);
-    await execInContainer(bootstrapId, ['/bin/sh', '-lc', 'test -r /data/mods/paiy-project-mod.jar'], '65534:65534');
+    await execInContainer(bootstrapId, ['/bin/sh', '-lc', input.modJar ? 'test -r /data/mods/paiy-project-mod.jar' : 'test -r /data/world/datapacks/' + input.datapack!.folder + '/pack.mcmeta'], '65534:65534');
     await stopContainer(bootstrapId);
     await removeContainer(bootstrapId);
     bootstrapId = undefined;
@@ -483,7 +557,7 @@ export async function executeMinecraftServerTest(input: MinecraftServerTestInput
     clientInstallId = clientInstall.id;
     clientInstalled = true;
 
-    const clientScript = buildClientScript();
+    const clientScript = buildClientScript(Boolean(input.datapack));
     clientRunId = await createContainer(clientRunName, {
       Image: clientImage,
       User: '65534:65534',
@@ -495,7 +569,14 @@ export async function executeMinecraftServerTest(input: MinecraftServerTestInput
         'PAIY_MC_HOST=' + networkAddress,
         'PAIY_MC_PORT=25565',
         'PAIY_MC_VERSION=' + FABRIC_PROFILE.minecraftVersion,
-        'PAIY_EXPECTED_ITEM=' + input.modId + ':paiy_sword',
+        ...(input.modId ? ['PAIY_EXPECTED_ITEM=' + input.modId + ':paiy_sword'] : []),
+        ...(input.datapack ? [
+          'PAIY_MAP_FUNCTION=' + input.datapack.functionId,
+          'PAIY_MAP_X=' + input.datapack.probe.x,
+          'PAIY_MAP_Y=' + input.datapack.probe.y,
+          'PAIY_MAP_Z=' + input.datapack.probe.z,
+          'PAIY_MAP_BLOCK=' + input.datapack.probe.block,
+        ] : []),
       ],
       Tty: true,
       AttachStdout: true,
@@ -537,7 +618,8 @@ export async function executeMinecraftServerTest(input: MinecraftServerTestInput
   }
 
   const report = summarizeMinecraftServerTest({
-    modId: input.modId,
+    modId: input.modId ?? null,
+    mapProbe: input.datapack?.probe,
     serverLogs,
     clientLogs,
     clientInstalled,
