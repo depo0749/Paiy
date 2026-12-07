@@ -149,7 +149,7 @@ app.post('/api/projects/:id/error-proposals',async(req,res,next)=>{
   }
   const connectionById=new Map<string,{label:string;provider:string;model:string}>(connections.rows.map((item:{id:string;label:string;provider:string;model:string})=>[item.id,{label:item.label,provider:item.provider,model:item.model}] as const));
   const client=await pool.connect();
-  const proposals:Array<Record<string,unknown>>=[];
+  const proposals:Array<{id:string;projectId:string;taskId:string;status:'pending';summary:string;changes:Array<{path:string;before:string;after:string}>;connectionId:string;connectionLabel:string|null;provider:string|null;model:string|null;createdAt:string}>=[];
   try{
    await client.query('BEGIN');
    for(const candidate of successful){
@@ -172,7 +172,7 @@ app.post('/api/projects/:id/error-proposals',async(req,res,next)=>{
    await client.query('ROLLBACK').catch(()=>undefined);
    throw error;
   }finally{client.release();}
-  const proposalByConnection=new Map(proposals.map(proposal=>[proposal.connectionId,proposal]));
+  const proposalByConnection=new Map(proposals.map(proposal=>[proposal.connectionId,proposal] as const));
   const agents=candidates.map(candidate=>{
    const proposal=proposalByConnection.get(candidate.connectionId);
    return candidate.ok
