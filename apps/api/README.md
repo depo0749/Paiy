@@ -55,7 +55,7 @@ Validation checks the resource-pack format, JSON item/model definitions, item tr
 
 ## Minecraft Studio: Java datapack workflow
 
-The first Minecraft vertical slice supports **Minecraft Java datapacks only**. It does not launch a Minecraft server or game client and does not claim in-game behavioral validation.
+Minecraft Studio supports Java datapacks, bounded layered-grid map plans, Resource Packs, and a Fabric 26.3 mod build/test path. For a layered map, the platform can also start an isolated temporary server/client after explicit EULA consent and verify one generated block in the actual game world; this does not provide a graphical client stream or a general-purpose world editor.
 
 - POST /api/projects/:id/minecraft/datapack with { "name": "Paiy Adventure", "namespace": "paiy_adventure", "description": "Adventure datapack", "targetVersion": "26.3", "dataPackFormat": "121.0" } creates a starter pack in the selected owned project. The current UI defaults to Minecraft Java 26.3 / data pack format 121.0; when targeting another release, select its matching data pack format explicitly.
 - Generated files include pack.mcmeta, namespace load/tick/hello functions, minecraft load/tick function tags and a README. Each file is stored through the normal versioned project-file path.
@@ -63,8 +63,18 @@ The first Minecraft vertical slice supports **Minecraft Java datapacks only**. I
 - GET /api/projects/:id/minecraft/datapack/export?packRoot=datapacks%2Fpaiy_adventure_datapack returns a ZIP only after server-side validation succeeds. The ZIP has pack.mcmeta at its root so it can be installed as a data pack.
 - Validation checks pack metadata/format range, JSON syntax, function tag values and references to namespaced functions, path safety and slash-prefixed mcfunction commands.
 
-The datapack validation is static. It does not prove that every command is compatible with the selected Minecraft release and does not load the pack in a real world. The following remain separate work: NeoForge mod compilation, Paper plugin pipeline, schematic/world editing, NPC/boss behavior, richer item authoring and isolated Minecraft server plus compatible client testing with logs and performance capture. Fabric 26.3 Java source compilation and JAR packaging are implemented separately, but the resulting mod is not yet launched in a real game client/server.
+The datapack validation is static. It does not prove that every command is compatible with the selected Minecraft release and does not load the pack in a real world. The following remain separate work: NeoForge mod compilation, Paper plugin pipeline, general schematic/world editing, NPC/boss behavior, richer item authoring, graphical Minecraft client streaming, and broader gameplay/performance capture. Fabric 26.3 mod builds and isolated mod tests are implemented separately; the map test checks a single target block using a headless client.
 
+
+## Minecraft Studio: layered map plans and real-world verification
+
+- POST /api/projects/:id/minecraft/map accepts a map name/namespace, Minecraft target version/pack format, a palette map (single uppercase/digit symbols to minecraft: block IDs), and newline-separated grid layers. A blank line separates height layers; all layers must share the same width/depth. Maximum size is 32×32 cells, eight layers and 12 palette entries. A dot (.) leaves a world cell unchanged.
+- The generator stores pack.mcmeta, the map manifest, README and bounded fill ... replace build/clear functions as normal versioned project files. Build commands are run relative to the test player's position, offset +X/+Z; the first layer occupies the block under the player's feet and subsequent layers rise vertically.
+- POST /api/tasks with kind=minecraft and payload { operation: validate_map, packRoot: datapacks/paiy_map_map_datapack } queues static validation of the manifest and every build/clear command.
+- GET /api/projects/:id/minecraft/map/export?packRoot=<encoded path> returns a datapack ZIP only after static validation.
+- POST /api/tasks with kind=minecraft and payload { operation: test_map, packRoot: datapacks/paiy_map_map_datapack, eulaAccepted: true } requires explicit EULA consent. The persistent worker creates a temporary Fabric 26.3 world, installs the generated datapack, starts a private server and a compatible headless client, executes the map function as its isolated operator test account, and checks the expected block at the manifest probe coordinate. Detailed server/client logs and the result are saved as a JSON artifact; temporary containers, network and volumes are removed afterward.
+
+The map planner is intentionally a bounded starter: it creates new flat grid-based structures, not arbitrary 3D terrain, biomes, heightmaps, existing-world edits, schematic imports, freeform selection/rotation, or a streamed graphical Minecraft client. The block probe verifies one known cell plus server/client startup; it is not a full gameplay, physics, performance or every-block verification.
 The CI workflow creates a datapack, queues the persistent validation task, checks the completed result, downloads the ZIP and tests the archive contents. This is an API/worker integration test, not a real game-client test.
 
 ## Error Center: approval-gated AI repair proposals
