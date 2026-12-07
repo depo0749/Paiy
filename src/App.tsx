@@ -936,11 +936,95 @@ function Dashboard() {
           </article>)}
           {errorProposals.length>0&&<div className="error-proposals"><div className="error-proposals-title"><b>AI değişiklik önerileri</b><small>Onaylanana kadar dosyalar değişmez</small></div>{errorProposals.map(proposal=><article className="error-proposal" key={proposal.id}><div className="error-proposal-top"><b>{proposal.summary}</b>{(proposal.connectionLabel||proposal.provider||proposal.model)&&<small className="proposal-agent-label">{[proposal.connectionLabel,proposal.provider,proposal.model].filter(Boolean).join(' · ')}</small>}<span className={'proposal-status '+proposal.status}>{proposal.status==='pending'?'Onay bekliyor':proposal.status==='approved'?'Uygulandı':proposal.status==='stale'?'Eski dosya sürümü':'Reddedildi'}</span></div>{proposal.changes.map(change=><details key={change.path}><summary>{change.path}</summary><div className="proposal-diff"><div><b>ÖNCE</b><pre>{change.before}</pre></div><div><b>ÖNERİLEN</b><pre>{change.after}</pre></div></div></details>)}{proposal.status==='pending'&&<div className="proposal-actions"><button className="secondary-button" disabled={proposalBusy} onClick={()=>decideErrorProposal(proposal,'reject')}>Reddet</button><button className="primary-button" disabled={proposalBusy} onClick={()=>decideErrorProposal(proposal,'approve')}><ShieldCheck size={13}/> Değişiklikleri onayla</button></div>}{proposal.status==='approved'&&<div className="proposal-actions"><button className="secondary-button" disabled={queueBusy||!proposal.taskId} onClick={()=>retestErrorProposal(proposal)}><Terminal size={13}/> Yeniden test et</button></div>}</article>)}</div>}<small className="error-center-note">AI önerileri mevcut dosyalarla sınırlıdır. Onay, değişiklikleri atomik olarak uygular ve yeni dosya revizyonları oluşturur; dosyalar öneriden sonra değişmişse onay reddedilir. Ardından build/test göreviyle doğrulama yapılmalıdır.</small>
         </section>}
-        {active==='3D Studio'&&<section className="studio-placeholder">
-          <div className="studio-placeholder-header"><span className="studio-placeholder-icon"><Boxes size={21}/></span><div><b>Unity 3D yürütücüsü henüz bağlı değil</b><small>3D Studio · Scene / model / rig / animation</small></div><span className="executor-state">HAZIR DEĞİL</span></div>
-          <p>Bu ekranda henüz çalışan bir Unity editörü, sahne oynatıcısı veya GPU worker bulunmuyor. Bu nedenle Unity build/test görevi başlatılmıyor; sahte bir başarı durumu gösterilmiyor.</p>
-          <div className="studio-placeholder-grid"><div><b>Ortak platform şu anda hazır</b><small>Hesap, proje dosyaları, dosya sürümleri, AI bağlantıları ve kalıcı görev kuyruğu</small></div><div><b>Bağlanması gereken motor bileşenleri</b><small>Unity proje adaptörü, sahne/Inspector modeli, asset import-export, Play Mode ve uzaktan GPU worker</small></div></div>
-          <button className="secondary-button" onClick={()=>setActive('IDE Studio')}>Mevcut IDE Studio'yu aç <span>↗</span></button>
+        {active==='3D Studio'&&<section className="unity-workspace">
+          <div className="unity-heading">
+            <div><b><Boxes size={18}/> 3D Studio <span className="unity-editor-version">Unity { '2022.3 LTS' }</span></b><p>GameObject sahnesi kur, Inspector değerlerini düzenle, Unity proje dosyalarını üret ve dışa aktar.</p></div>
+            <span className="unity-workbench-status"><span/> SAHNE WORKBENCH</span>
+          </div>
+          <div className="unity-project-bar">
+            <label>Hedef proje
+              <select value={unityProjectId} onChange={e=>{setUnityProjectId(e.target.value);setUnitySceneRoot('');setUnitySceneFiles([]);setUnityValidationTaskId('');}}>
+                <option value="">Proje seç</option>{projects.map(project=><option value={project.id} key={project.id}>{project.name}</option>)}
+              </select>
+            </label>
+            <label>Sahne kimliği<input value={unitySceneSlug} onChange={e=>setUnitySceneSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,48))} maxLength={48}/></label>
+            <label>Sahne adı<input value={unitySceneName} onChange={e=>setUnitySceneName(e.target.value)} maxLength={64}/></label>
+          </div>
+          <div className="unity-toolbar">
+            <div className="unity-toolbar-group">
+              <button className="secondary-button" onClick={()=>addUnityObject('Cube')}><Plus size={13}/> Cube</button>
+              <button className="secondary-button" onClick={()=>addUnityObject('Sphere')}><Plus size={13}/> Sphere</button>
+              <button className="secondary-button" onClick={()=>addUnityObject('Capsule')}><Plus size={13}/> Capsule</button>
+              <button className="secondary-button" onClick={()=>addUnityObject('Cylinder')}><Plus size={13}/> Cylinder</button>
+              <button className="secondary-button" onClick={()=>addUnityObject('Plane')}><Plus size={13}/> Plane</button>
+              <button className="secondary-button" onClick={()=>addUnityObject('Light')}><Plus size={13}/> Light</button>
+              <button className="secondary-button" onClick={()=>addUnityObject('Camera')}><Plus size={13}/> Camera</button>
+            </div>
+            <div className="unity-toolbar-actions">
+              <button className="secondary-button" disabled={!unityProjectId} onClick={()=>{setChatProjectId(unityProjectId);setPrompt('Unity 2022.3 LTS için bir sahne tasarla. Yalnızca mevcut 3D Studio primitive türlerini (Cube, Sphere, Capsule, Cylinder, Plane, Light, Camera) kullan. Nesneleri benzersiz id, ad, position, rotation, scale ve hex color ile JSON sahne manifesti olarak öner. Unity fizik, script veya Play Mode testi yaptığını iddia etme.');setNotice('AI sahne tasarımı isteği sağdaki proje sohbetine hazırlandı; göndermeden önce seçili AI bağlantılarını kontrol et.');}}><Sparkles size={13}/> AI ile sahne tasarla</button>
+              <button className="secondary-button" disabled={unityBusy||!unityProjectId} onClick={saveUnitySceneProject}><Save size={13}/> Sahneyi kaydet</button>
+              <button className="secondary-button" disabled={unityBusy||!unitySceneRoot} onClick={validateUnitySceneProject}><FileCheck size={13}/> Doğrula</button>
+              <button className="primary-button" disabled={unityBusy||!unitySceneRoot} onClick={downloadUnityProject}><Download size={13}/> Unity projesini dışa aktar</button>
+            </div>
+          </div>
+          <div className="unity-workbench-grid">
+            <aside className="unity-hierarchy">
+              <div className="unity-pane-title"><b>HIERARCHY</b><small>{unityObjects.length} OBJECT</small></div>
+              <div className="unity-scene-root"><icon/><b>{unitySceneName||'Untitled Scene'}</b></div>
+              {unityObjects.map(object=><button key={object.id} className={'unity-hierarchy-item'+(object.id===unitySelectedObjectId?' selected':'')} onClick={()=>setUnitySelectedObjectId(object.id)}>
+                <span className={'unity-primitive-dot '+object.primitive.toLowerCase()}>{object.primitive==='Light'?'☼':object.primitive==='Camera'?'◉':object.primitive==='Sphere'?'●':'◆'}</span>
+                <span>{object.name}</span><small>{object.primitive}</small>
+              </button>)}
+              {unityObjects.length===0&&<small className="unity-empty-hint">Sahne boş. Yukarıdan bir GameObject ekle.</small>}
+              <div className="unity-hierarchy-foot"><small>Seçili nesne: {selectedUnityObject?.name||'—'}</small><button className="secondary-button" disabled={!selectedUnityObject} onClick={()=>{if(selectedUnityObject){setUnityObjects(items=>items.filter(item=>item.id!==selectedUnityObject.id));setUnitySelectedObjectId('');}}}><Trash2 size={12}/> Sil</button></div>
+            </aside>
+            <main className="unity-scene-view">
+              <div className="unity-pane-title"><b>SCENE VIEW</b><span>ORTHOGRAPHIC · GRID</span><label>Orbit <input type="range" min="15" max="75" value={unityViewAngle} onChange={e=>setUnityViewAngle(Number(e.target.value))}/></label></div>
+              <div className="unity-canvas">
+                <svg viewBox="0 0 640 430" role="img" aria-label="İzometrik 3D sahne önizlemesi">
+                  <defs>
+                    <linearGradient id="unityBackground" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#182438"/><stop offset="1" stopColor="#0b121f"/></linearGradient>
+                    <pattern id="unitySmallGrid" width="22" height="11" patternUnits="userSpaceOnUse"><path d="M 22 0 L 0 11" fill="none" stroke="#52627b" strokeOpacity=".12" strokeWidth=".7"/></pattern>
+                  </defs>
+                  <rect x="0" y="0" width="640" height="430" fill="url(#unityBackground)"/>
+                  <rect x="0" y="0" width="640" height="430" fill="url(#unitySmallGrid)"/>
+                  {Array.from({length:13},(_,index)=>index-6).map(n=>{const a=projectUnityPoint(n,0,-6,unityViewAngle);const b=projectUnityPoint(n,0,6,unityViewAngle);return <line key={'gx'+n} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#7185a2" strokeOpacity=".24" strokeWidth="1"/>;})}
+                  {Array.from({length:13},(_,index)=>index-6).map(n=>{const a=projectUnityPoint(-6,0,n,unityViewAngle);const b=projectUnityPoint(6,0,n,unityViewAngle);return <line key={'gz'+n} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#7185a2" strokeOpacity=".24" strokeWidth="1"/>;})}
+                  <path d="M36 382H604" stroke="#40506a" strokeOpacity=".55"/>
+                  {unityObjects.map(object=><UnityObjectGlyph key={object.id} object={object} angle={unityViewAngle} selected={object.id===unitySelectedObjectId} onSelect={()=>setUnitySelectedObjectId(object.id)}/>)}
+                  <g transform="translate(38 38)"><circle r="17" fill="#101a29" stroke="#435573"/><path d="M0 -12V12M-12 0H12" stroke="#b3c0d4"/><text x="17" y="-7" fill="#e58c8c" fontSize="8">X</text><text x="3" y="-15" fill="#95d4aa" fontSize="8">Y</text><text x="-17" y="20" fill="#9cbfff" fontSize="8">Z</text></g>
+                </svg>
+                <div className="unity-canvas-caption">Önizleme koordinatları Unity world units kullanır · Nesneleri seçerek Inspector'dan düzenle</div>
+              </div>
+              <div className="unity-scene-footer"><span>SCENE OBJECTS <b>{unityObjects.length}</b></span><span>SELECTED <b>{selectedUnityObject?.name||'NONE'}</b></span><span>EDITOR TARGET <b>2022.3 LTS</b></span></div>
+            </main>
+            <aside className="unity-inspector">
+              <div className="unity-pane-title"><b>INSPECTOR</b><small>{selectedUnityObject?.primitive||'NO SELECTION'}</small></div>
+              {selectedUnityObject?<div className="unity-inspector-form">
+                <label>Object name<input value={selectedUnityObject.name} onChange={e=>updateUnityObject(selectedUnityObject.id,{name:e.target.value})} maxLength={64}/></label>
+                <label>Primitive<select value={selectedUnityObject.primitive} onChange={e=>updateUnityObject(selectedUnityObject.id,{primitive:e.target.value as UnityPrimitive})}>{(['Cube','Sphere','Capsule','Cylinder','Plane','Light','Camera'] as UnityPrimitive[]).map(value=><option key={value}>{value}</option>)}</select></label>
+                <div className="unity-inspector-section"><b>TRANSFORM · POSITION</b><div className="unity-vector-row">{(['x','y','z'] as const).map(axis=><label key={axis}><small>{axis.toUpperCase()}</small><input type="number" step=".1" value={selectedUnityObject.position[axis]} onChange={e=>updateUnityVector(selectedUnityObject.id,'position',axis,Number(e.target.value))}/></label>)}</div></div>
+                <div className="unity-inspector-section"><b>ROTATION · DEGREES</b><div className="unity-vector-row">{(['x','y','z'] as const).map(axis=><label key={axis}><small>{axis.toUpperCase()}</small><input type="number" step="1" value={selectedUnityObject.rotation[axis]} onChange={e=>updateUnityVector(selectedUnityObject.id,'rotation',axis,Number(e.target.value))}/></label>)}</div></div>
+                <div className="unity-inspector-section"><b>LOCAL SCALE</b><div className="unity-vector-row">{(['x','y','z'] as const).map(axis=><label key={axis}><small>{axis.toUpperCase()}</small><input type="number" min=".01" max="100" step=".1" value={selectedUnityObject.scale[axis]} onChange={e=>updateUnityVector(selectedUnityObject.id,'scale',axis,Math.max(.01,Math.min(100,Number(e.target.value)||.01)))}/></label>)}</div></div>
+                <label className="unity-color-field">Gizmo / material color<input type="color" value={selectedUnityObject.color} onChange={e=>updateUnityObject(selectedUnityObject.id,{color:e.target.value.toUpperCase()})}/></label>
+                <small className="unity-inspector-hint">Bu değerler scene.json dosyasına yazılır. Unity Editor importer nesneleri Unity sahnesinde oluşturur.</small>
+              </div>:<div className="unity-empty-hint">Düzenlemek için Hierarchy veya Scene View içinden bir nesne seç.</div>}
+            </aside>
+          </div>
+          {unitySceneRoot&&<div className="unity-project-output">
+            <div className="unity-project-output-heading"><b><FolderGit2 size={14}/> UNITY PROJECT FILES</b><span>{unitySceneRoot}</span></div>
+            <div className="unity-project-files">{unitySceneFiles.map(path=><button key={path} onClick={()=>openUnityProjectFile(path)}>{path.slice((unitySceneRoot+'/').length)}</button>)}</div>
+          </div>}
+          {unityValidationTaskId&&(()=>{const task=cloudTasks.find(item=>item.id===unityValidationTaskId);return task?<div className="unity-validation-result">
+            <div><b>Persistent scene validation</b><span className={'minecraft-task-state '+task.status}>{task.status==='queued'?'Sırada':task.status==='running'?'Çalışıyor':task.status==='completed'?'Geçerli':'Hatalı'}</span></div>
+            {task.result&&<p>{task.result.valid===true?'Sahne manifesti ve Unity proje dosyaları geçerli.':'Unity proje dosyalarının düzeltilmesi gerekiyor.'} Nesne: {String(task.result.objectCount??'—')} · Dosya: {String(task.result.checkedFiles??'—')}</p>}
+            {Array.isArray(task.result?.errors)&&task.result.errors.length>0&&<pre>{(task.result.errors as string[]).join('\n')}</pre>}
+            <button className="secondary-button" onClick={()=>{setSelectedTaskId(task.id);setActive('Görev Yöneticisi');}}>Görev yöneticisinde aç</button>
+          </div>:null;})()}
+          <div className="unity-runtime-note">
+            <span><ShieldCheck size={14}/> SAHNE WORKBENCH HAZIR</span>
+            <p>Tarayıcıdaki izometrik görünüm bir sahne önizlemesidir. Sahne JSON'u ve Unity Editor importer'ı üretilebilir; fakat bu sunucuda gerçek Unity Editor, fizik motoru, Play Mode veya GPU build worker henüz bağlı değildir. Dışa aktarılan projeyi Unity Hub'da açıp <b>Paiy → Import Scene JSON & Save Scene</b> menüsünü çalıştır.</p>
+          </div>
         </section>}
         {active==='Minecraft Studio'&&<section className="minecraft-workspace">
           <div className="minecraft-heading">
