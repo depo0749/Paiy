@@ -7,7 +7,7 @@ import { PLATFORMER_2D } from './gameTemplates';
 import {
   Activity, Bot, Boxes, Bug, ChevronDown, CircleHelp, Code2, Command, History,
   Cpu, FolderGit2, Gamepad2, Github, Layers3, Menu, Plus, Search,
-  Settings2, ShieldCheck, Sparkles, Terminal, Workflow, X, Zap, RotateCcw, Trash2, Download, FileCheck, Package,
+  Settings2, ShieldCheck, Sparkles, Terminal, Workflow, X, Zap, RotateCcw, Trash2, Download, FileCheck, Package, Save,
 } from 'lucide-react';
 
 type Project = {id:string;name:string;description:string;repositoryUrl?:string;githubAccountId?:string|null;githubOwner?:string|null;githubRepo?:string|null;githubBranch?:string|null;githubCommitSha?:string|null;createdAt:string};
@@ -970,7 +970,7 @@ function Dashboard() {
           <div className="unity-workbench-grid">
             <aside className="unity-hierarchy">
               <div className="unity-pane-title"><b>HIERARCHY</b><small>{unityObjects.length} OBJECT</small></div>
-              <div className="unity-scene-root"><icon/><b>{unitySceneName||'Untitled Scene'}</b></div>
+              <div className="unity-scene-root"><Boxes size={13}/><b>{unitySceneName||'Untitled Scene'}</b></div>
               {unityObjects.map(object=><button key={object.id} className={'unity-hierarchy-item'+(object.id===unitySelectedObjectId?' selected':'')} onClick={()=>setUnitySelectedObjectId(object.id)}>
                 <span className={'unity-primitive-dot '+object.primitive.toLowerCase()}>{object.primitive==='Light'?'☼':object.primitive==='Camera'?'◉':object.primitive==='Sphere'?'●':'◆'}</span>
                 <span>{object.name}</span><small>{object.primitive}</small>
