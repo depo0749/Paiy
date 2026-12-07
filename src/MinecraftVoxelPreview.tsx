@@ -40,7 +40,7 @@ function polygon(points:Point[]):string{
 export default function MinecraftVoxelPreview({layersText,palette,selectedLayer,selectedCell,onCellSelect}:Props){
   const source=layersText.trim();
   if(!source)return <div className="minecraft-voxel-empty">Katman eklediğinde izometrik dünya burada görünür.</div>;
-  const layers=source.split(/\\r?\\n\\s*\\r?\\n/).map(section=>section.split(/\\r?\\n/).map(row=>row.trim()));
+  const layers=source.split(/\r?\n\s*\r?\n/).map(section=>section.split(/\r?\n/).map(row=>row.trim()));
   const width=layers[0]?.[0]?.length||0;
   const depth=layers[0]?.length||0;
   const valid=layers.length<=8&&width>=1&&width<=32&&depth>=1&&depth<=32&&
