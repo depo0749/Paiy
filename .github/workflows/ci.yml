@@ -247,11 +247,16 @@ jobs:
             echo "Expected separate app and lazy IDE editor bundles were not generated."
             exit 1
           fi
+          EDITOR_BUNDLE_BYTES=$(wc -c < "$EDITOR_BUNDLE")
           if [ "$MAIN_BUNDLE_BYTES" -ge 524288 ]; then
             echo "Main JavaScript bundle must stay below 512 KiB; got $MAIN_BUNDLE_BYTES bytes."
             exit 1
           fi
-          echo "Web bundle split verified: main=$MAIN_BUNDLE_BYTES bytes; IDE editor is lazy-loaded."
+          if [ "$EDITOR_BUNDLE_BYTES" -ge 4000000 ]; then
+            echo "Lazy IDE editor bundle must stay below 4 MB; got $EDITOR_BUNDLE_BYTES bytes."
+            exit 1
+          fi
+          echo "Web bundle split verified: main=$MAIN_BUNDLE_BYTES bytes; IDE editor=$EDITOR_BUNDLE_BYTES bytes (lazy-loaded)."
       - name: Build API and worker
         working-directory: apps/api
         run: |

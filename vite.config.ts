@@ -9,4 +9,8 @@ export default defineConfig({
   worker: {
     format: 'es',
   },
+  // Monaco is intentionally lazy-loaded; CI enforces the 4 MB editor-bundle ceiling.
+  build: {
+    chunkSizeWarningLimit: 4000,
+  },
 });
