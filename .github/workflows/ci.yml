@@ -240,7 +240,8 @@ jobs:
         run: |
           npm install
           npm run build
-          MAIN_BUNDLE_BYTES=$(find dist/assets -maxdepth 1 -type f -name 'index-*.js' -printf '%s\\n' | sort -nr | head -n 1)
+          MAIN_BUNDLE=$(find dist/assets -maxdepth 1 -type f -name 'index-*.js' -print -quit)
+          MAIN_BUNDLE_BYTES=$(wc -c < "$MAIN_BUNDLE")
           EDITOR_BUNDLE=$(find dist/assets -maxdepth 1 -type f -name 'CodeEditor-*.js' -print -quit)
           if [ -z "$MAIN_BUNDLE_BYTES" ] || [ -z "$EDITOR_BUNDLE" ]; then
             echo "Expected separate app and lazy IDE editor bundles were not generated."
