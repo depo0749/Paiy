@@ -1,7 +1,7 @@
 import express,{type NextFunction,type Request,type Response} from 'express';
 import cors from 'cors';import cookieParser from 'cookie-parser';import jwt from 'jsonwebtoken';
 import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {PoolClient} from 'pg';
-import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,executeAIWorkflow,type AIMessage} from './ai.js';import {parseAIProposal,parseAIProposalCandidates} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';import {normalizeCodeEntrypoint} from './runtime-validation.js';
+import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,executeAIWorkflow,type AIMessage} from './ai.js';import {parseAIProposalCandidates,type AIProposalAgentCandidate} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';import {normalizeCodeEntrypoint} from './runtime-validation.js';
 import {createMinecraftDatapack,buildMinecraftDatapackZip,validateMinecraftDatapack} from './minecraft-datapack.js';
 import {createFabricModProject,FABRIC_PROFILE} from './minecraft-fabric.js';
 import {createMinecraftResourcePack,validateMinecraftResourcePack,buildMinecraftResourcePackZip} from './minecraft-resource-pack.js';
@@ -142,12 +142,12 @@ app.post('/api/projects/:id/error-proposals',async(req,res,next)=>{
    agents:Array<{connectionId:string;ok:boolean;provider?:string;model?:string;message?:{content:string};error?:string}>
   };
   const candidates=parseAIProposalCandidates(workflow.agents,contextFiles);
-  const successful=candidates.filter(candidate=>candidate.ok);
+  const successful=candidates.filter((candidate):candidate is Extract<AIProposalAgentCandidate,{ok:true}>=>candidate.ok);
   if(!successful.length){
    const providerFailure=candidates.find(candidate=>!candidate.ok);
    throw new Error(providerFailure?.error||'AI_PROPOSAL_NO_VALID_AGENT_OUTPUT');
   }
-  const connectionById=new Map(connections.rows.map((item:{id:string;label:string;provider:string;model:string})=>[item.id,item]));
+  const connectionById=new Map<string,{label:string;provider:string;model:string}>(connections.rows.map((item:{id:string;label:string;provider:string;model:string})=>[item.id,{label:item.label,provider:item.provider,model:item.model}] as const));
   const client=await pool.connect();
   const proposals:Array<Record<string,unknown>>=[];
   try{
@@ -183,6 +183,7 @@ app.post('/api/projects/:id/error-proposals',async(req,res,next)=>{
  }catch(e){
   const message=e instanceof Error?e.message:'AI_PROPOSAL_FAILED';
   if(message==='AI_CONNECTION_NOT_FOUND'){res.status(404).json({error:message});return;}
+  if(message==='ALL_AI_AGENTS_FAILED'){res.status(502).json({error:message,message:'Seçilen AI bağlantılarından hiçbiri yanıt üretemedi. Sağlayıcı anahtarlarını ve limitlerini kontrol et.'});return;}
   if(message.startsWith('AI_PROPOSAL_')){res.status(422).json({error:message,message:'AI bağlantılarından hiçbiri geçerli ve güvenli bir dosya önerisi oluşturamadı. Tekrar deneyebilir veya hatayı kendin inceleyebilirsin.'});return;}
   if(message.startsWith('PROVIDER_ERROR')){res.status(502).json({error:'PROVIDER_ERROR',message});return;}
   if(e instanceof Error&&e.name==='TimeoutError'){res.status(504).json({error:'PROVIDER_TIMEOUT'});return;}
