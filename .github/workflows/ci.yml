@@ -160,7 +160,7 @@ jobs:
           unzip -Z1 /tmp/paiy-datapack.zip | grep -qx 'pack.mcmeta'
           unzip -Z1 /tmp/paiy-datapack.zip | grep -qx 'data/paiy_ci/function/hello.mcfunction'
           echo "SMOKE: Minecraft datapack ZIP export passed"
-          node -e 'const fs=require("node:fs");const layers=["SSSSSS","SSSSSS","SSSSSS","SSSSSS","SSSSSS","","GGGGGG","G....G","G.WW.G","G....G","GGGGGG"];fs.writeFileSync("/tmp/paiy-map.json",JSON.stringify({name:"Paiy CI Layered Map",namespace:"paiy_ci_map",description:"Layered map real-world integration test",targetVersion:"26.3",dataPackFormat:"121.0",palette:{S:"minecraft:stone",G:"minecraft:grass_block",W:"minecraft:oak_planks"},layers:layers.join("\\n")}));'
+          node -e 'const fs=require("node:fs");const layers=["SSSSSS","SSSSSS","SSSSSS","SSSSSS","SSSSSS","","GGGGGG","G....G","G.WW.G","G....G","GGGGGG"];fs.writeFileSync("/tmp/paiy-map.json",JSON.stringify({name:"Paiy CI Layered Map",namespace:"paiy_ci_map",description:"Layered map real-world integration test",targetVersion:"26.3",dataPackFormat:"121.0",palette:{S:"minecraft:stone",G:"minecraft:grass_block",W:"minecraft:oak_planks"},layers:layers.join("\n")}));'
           MAP_CREATE_STATUS=$(curl -sS -o /tmp/paiy-map-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-map.json "http://localhost:4000/api/projects/$PROJECT/minecraft/map")
           if [ "$MAP_CREATE_STATUS" != 201 ]; then echo "Minecraft map creation failed ($MAP_CREATE_STATUS): $(cat /tmp/paiy-map-response.json)"; exit 1; fi
           MAP_ROOT=$(jq -r '.packRoot' /tmp/paiy-map-response.json)
