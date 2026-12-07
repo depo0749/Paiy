@@ -21,6 +21,7 @@ AI destekli modüler geliştirme platformu. Ortak hesap, proje, AI bağlantılar
 
 - IDE Studio canlı önizleme: HTML/CSS/JS projeleri kaydedilmemiş editör içeriğiyle yan panelde, `allow-scripts` sandbox iframe içinde anında görüntülenir.
 - Game Studio ilk çalışan sürüm: tarayıcıda çalışan 2D platform oyunu şablonu (HTML5 Canvas), Play/Test, FPS ölçümü ve oyun hata/log çıktısı. Unity/Godot ve 3D motorlar henüz yok.
+- Game Studio AI ile oyun geliştirme: doğal dilde istek → seçilen AI bağlantısı mevcut `html/css/js` dosyaları için tam dosya taslağı üretir → önce/sonra karşılaştırma → onayla ise yeni dosya revizyonu olarak uygulanır ve oyun otomatik yeniden yüklenir. Onaylanana kadar dosyalar değişmez; dosya değişmişse öneri `stale` olur. Uç nokta: `POST /api/projects/:id/game-edit`.
 
 ## IDE sandbox
 

@@ -1,7 +1,7 @@
 import express,{type NextFunction,type Request,type Response} from 'express';
 import cors from 'cors';import cookieParser from 'cookie-parser';import jwt from 'jsonwebtoken';
 import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {PoolClient} from 'pg';
-import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,executeAIWorkflow,type AIMessage} from './ai.js';import {parseAIProposalCandidates,type AIProposalAgentCandidate} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';import {normalizeCodeEntrypoint} from './runtime-validation.js';
+import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,executeAIWorkflow,type AIMessage} from './ai.js';import {parseAIProposal,parseAIProposalCandidates,type AIProposalAgentCandidate} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';import {normalizeCodeEntrypoint} from './runtime-validation.js';
 import {createMinecraftDatapack,buildMinecraftDatapackZip,validateMinecraftDatapack} from './minecraft-datapack.js';
 import {createFabricModProject,FABRIC_PROFILE} from './minecraft-fabric.js';
 import {createMinecraftResourcePack,validateMinecraftResourcePack,buildMinecraftResourcePackZip} from './minecraft-resource-pack.js';
@@ -186,6 +186,36 @@ app.post('/api/projects/:id/error-proposals',async(req,res,next)=>{
   if(message==='ALL_AI_AGENTS_FAILED'){res.status(502).json({error:message,message:'Seçilen AI bağlantılarından hiçbiri yanıt üretemedi. Sağlayıcı anahtarlarını ve limitlerini kontrol et.'});return;}
   if(message.startsWith('AI_PROPOSAL_')){res.status(422).json({error:message,message:'AI bağlantılarından hiçbiri geçerli ve güvenli bir dosya önerisi oluşturamadı. Tekrar deneyebilir veya hatayı kendin inceleyebilirsin.'});return;}
   if(message.startsWith('PROVIDER_ERROR')){res.status(502).json({error:'PROVIDER_ERROR',message});return;}
+  if(e instanceof Error&&e.name==='TimeoutError'){res.status(504).json({error:'PROVIDER_TIMEOUT'});return;}
+  next(e);
+ }
+});
+
+const gameEditInput=z.object({instruction:z.string().trim().min(3).max(1500),connectionId:z.string().uuid()});
+app.post('/api/projects/:id/game-edit',async(req,res,next)=>{
+ const parsed=gameEditInput.safeParse(req.body);if(!parsed.success){res.status(400).json({error:'VALIDATION_ERROR',details:parsed.error.flatten()});return;}
+ try{
+  const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
+  if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  const quota=await pool.query("SELECT COUNT(*)::int AS count FROM project_change_proposals WHERE created_by=$1 AND created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);
+  if(quota.rows[0].count>=20){res.status(429).json({error:'AI_PROPOSAL_RATE_LIMIT',message:'Saatte en fazla yirmi AI değişiklik önerisi oluşturabilirsin.'});return;}
+  const files=await pool.query("SELECT path,content FROM project_files WHERE project_id=$1 AND OCTET_LENGTH(content)<=14000 AND path ~ '\\.(html|css|js)$' ORDER BY path LIMIT 5",[req.params.id]);
+  if(!files.rowCount){res.status(400).json({error:'PROJECT_HAS_NO_SOURCE_FILES',message:'Önce bir oyun şablonu oluştur.'});return;}
+  const contextFiles=files.rows.map((file:{path:string;content:string})=>({path:file.path,content:file.content}));
+  const messages:AIMessage[]=[
+   {role:'system',content:'Sen tarayıcıda çalışan HTML5 Canvas/JavaScript oyunlarını geliştiren bir oyun yapım ajanısın. Kullanıcının isteğini verilen mevcut dosyalarda uygula. Yalnızca gerçekten değişen dosyaları döndür (en fazla üç), her biri tam yeni dosya içeriğiyle. Strict JSON döndür: {"summary":"Türkçe kısa özet","changes":[{"path":"existing/path","content":"full new file content"}]}. Markdown fence veya JSON dışı metin ekleme. Yeni dosya oluşturma, dosya silme, harici script/ağ isteği/CDN ekleme. Mevcut oyunu bozma; kontroller ve yapı korunsun. Bu yalnızca kullanıcı onayına sunulan bir taslaktır.'},
+   {role:'user',content:'İstek: '+parsed.data.instruction+'\nMevcut dosyalar:\n'+JSON.stringify(contextFiles)},
+  ];
+  const result=await executeAI(parsed.data.connectionId,res.locals.userId,messages);
+  const proposal=parseAIProposal(result.message.content,contextFiles);
+  const id=randomUUID();
+  const saved=await pool.query('INSERT INTO project_change_proposals(id,project_id,task_id,connection_id,created_by,status,summary,changes) VALUES($1,$2,NULL,$3,$4,$5,$6,$7) RETURNING created_at AS "createdAt"',[id,req.params.id,parsed.data.connectionId,res.locals.userId,'pending','[Oyun] '+proposal.summary,JSON.stringify(proposal.changes)]);
+  res.status(201).json({proposal:{id,projectId:req.params.id,taskId:null,status:'pending',summary:'[Oyun] '+proposal.summary,changes:proposal.changes,connectionId:parsed.data.connectionId,provider:result.provider,model:result.model,createdAt:saved.rows[0].createdAt}});
+ }catch(e){
+  const message=e instanceof Error?e.message:'AI_PROPOSAL_FAILED';
+  if(message==='AI_CONNECTION_NOT_FOUND'){res.status(404).json({error:message});return;}
+  if(message.startsWith('AI_PROPOSAL_')){res.status(422).json({error:message,message:'AI geçerli ve güvenli bir değişiklik önerisi üretemedi. İsteği daha net yazıp tekrar dene.'});return;}
+  if(message.startsWith('PROVIDER_ERROR')||message==='INVALID_PROVIDER_RESPONSE'||message==='INVALID_PROVIDER_JSON_RESPONSE'){res.status(502).json({error:'PROVIDER_ERROR',message});return;}
   if(e instanceof Error&&e.name==='TimeoutError'){res.status(504).json({error:'PROVIDER_TIMEOUT'});return;}
   next(e);
  }

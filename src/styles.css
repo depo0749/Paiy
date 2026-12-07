@@ -335,3 +335,6 @@
 .game-workspace{display:flex;flex-direction:column;gap:12px;height:100%}
 .game-workspace .live-preview{flex:1}
 .ide-body.with-preview{grid-template-columns:170px minmax(0,1fr) minmax(300px,42%)}
+.game-ai-panel{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid rgba(255,255,255,.08);border-radius:8px}
+.game-ai-panel textarea{min-height:64px;resize:vertical;font:inherit;padding:8px;border-radius:6px}
+.game-ai-panel small{opacity:.7}
