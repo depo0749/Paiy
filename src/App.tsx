@@ -795,12 +795,12 @@ function Dashboard() {
         </section>}
         {active==='Minecraft Studio'&&<section className="minecraft-workspace">
           <div className="minecraft-heading">
-            <div><b><Layers3 size={18}/> Minecraft Studio</b><p>Datapack, Resource Pack ve Fabric modlarını üret; dosyaları düzenle, doğrula ve dışa aktar.</p></div>
-            <span className="minecraft-status"><span/> DATAPACK WORKBENCH</span>
+            <div><b><Layers3 size={18}/> Minecraft Studio</b><p>Datapack ve katmanlı harita üret; Fabric mod ve Resource Pack dosyalarını düzenle, doğrula ve oyun içinde test et.</p></div>
+            <span className="minecraft-status"><span/> MINECRAFT WORKBENCH</span>
           </div>
           <div className="minecraft-project-bar">
             <label>Proje
-              <select value={minecraftProjectId} onChange={e=>{setMinecraftProjectId(e.target.value);setMinecraftPackRoot('');setMinecraftFiles([]);setMinecraftTaskId('');setMinecraftFabricRoot('');setMinecraftFabricFiles([]);setMinecraftFabricTaskId('');setMinecraftResourcePackRoot('');setMinecraftResourcePackTaskId('');}}>
+              <select value={minecraftProjectId} onChange={e=>{setMinecraftProjectId(e.target.value);setMinecraftPackRoot('');setMinecraftFiles([]);setMinecraftTaskId('');setMinecraftFabricRoot('');setMinecraftFabricFiles([]);setMinecraftFabricTaskId('');setMinecraftResourcePackRoot('');setMinecraftResourcePackTaskId('');setMinecraftMapRoot('');setMinecraftMapFiles([]);setMinecraftMapManifest(null);setMinecraftMapTaskId('');setMinecraftMapTestTaskId('');}}>
                 <option value="">Proje seç</option>{projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}
               </select>
             </label>
