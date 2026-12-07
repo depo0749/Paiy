@@ -12,6 +12,7 @@ import { prepareManagedFabricBuild } from './minecraft-fabric.js';
 import { executeFabricModBuild } from './fabric-build-executor.js';
 import { validateMinecraftResourcePack } from './minecraft-resource-pack.js';
 import { executeMinecraftServerTest } from './minecraft-test-executor.js';
+import { validateUnitySceneFiles } from './unity-scene.js';
 
 type TaskData = { taskId: string; projectId: string; payload: Record<string, unknown> };
 type LogLevel = 'info' | 'warn' | 'error';
@@ -99,6 +100,29 @@ const worker = new Worker<TaskData>('platform-tasks', async (job: Job<TaskData>)
       }
 
       return output;
+    }
+
+    if (task.rows[0].kind === 'unity') {
+      if (payload.operation !== 'validate_scene') throw new Error('UNITY_OPERATION_UNSUPPORTED');
+      const root = typeof payload.root === 'string' ? payload.root : '';
+      if (!/^unity\/[a-z0-9_-]{1,48}$/.test(root)) throw new Error('INVALID_UNITY_PROJECT_ROOT');
+      const prefix = root + '/';
+      await pool.query('UPDATE tasks SET progress=15,heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1',[taskId]);
+      await writeTaskLog(taskId,'info','Unity sahne manifesti, GameObject türleri, transform sınırları ve Editor importer dosyaları denetleniyor.');
+      const workspace = await pool.query(
+        'SELECT path,content FROM project_files WHERE project_id=$1 AND left(path,char_length($2))=$2 ORDER BY path LIMIT 200',
+        [projectId,prefix],
+      );
+      const report = validateUnitySceneFiles(workspace.rows,root);
+      await pool.query(
+        'UPDATE tasks SET status=$1,result=$2,error=$3,progress=100,heartbeat_at=NOW(),finished_at=NOW(),updated_at=NOW() WHERE id=$4',
+        [report.valid?'completed':'failed',JSON.stringify(report),report.valid?null:'UNITY_SCENE_VALIDATION_FAILED',taskId],
+      );
+      await writeTaskLog(taskId,report.valid?'info':'error',report.valid
+        ? 'Unity sahne paketi geçerli: '+report.objectCount+' GameObject ve '+report.checkedFiles+' proje dosyası doğrulandı.'
+        : 'Unity sahne paketi '+report.errors.length+' hata ile tamamlandı.');
+      for(const warning of report.warnings) await writeTaskLog(taskId,'warn',warning);
+      return report;
     }
 
     if (task.rows[0].kind === 'minecraft') {
