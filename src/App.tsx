@@ -12,11 +12,11 @@ type AIConnection={id:string;provider:string;label:string;model:string};
 type AIWorkflowMode='single'|'parallel'|'compare'|'team';
 type GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};
 type GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
-type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;progress?:number;heartbeatAt?:string|null;startedAt?:string|null;finishedAt?:string|null;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;[key:string]:unknown}};
+type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;progress?:number;attempts?:number;heartbeatAt?:string|null;startedAt?:string|null;finishedAt?:string|null;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;[key:string]:unknown}};
 type ChatMessage={id?:string;role:'user'|'assistant';content:string;createdAt?:string;taskId?:string|null};
 type AIProposal={id:string;projectId:string;taskId?:string;status:'pending'|'approved'|'rejected'|'stale';summary:string;changes:{path:string;before:string;after:string}[];createdAt:string};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
-type Studio = 'Genel Bakış' | 'Projeler' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları';
+type Studio = 'Genel Bakış' | 'Projeler' | 'IDE Studio' | 'Error Center' | '3D Studio' | 'Minecraft Studio' | 'Game Studio' | 'GitHub Depoları' | 'Görev Yöneticisi';
 const studios = [
   { name: 'IDE Studio' as const, icon: Code2, desc: 'Kodla, çalıştır, hata ayıkla ve önizle.', tag: 'GELİŞTİRME' },
   { name: 'Error Center' as const, icon: Bug, desc: 'Hataları analiz et, AI ile düzelt ve yeniden test et.', tag: 'KALİTE' },
@@ -61,6 +61,8 @@ function Dashboard() {
   const [proposalBusy,setProposalBusy]=useState(false);
   const [cloudTasks,setCloudTasks]=useState<CloudTask[]>([]);
   const [taskLogs,setTaskLogs]=useState<Record<string,{id:string;level:string;message:string;createdAt:string}[]>>({});
+  const [taskFilter,setTaskFilter]=useState<'all'|'active'|'failed'|'completed'>('all');
+  const [selectedTaskId,setSelectedTaskId]=useState('');
   const [queueBusy,setQueueBusy]=useState(false);
   const [ideProjectId,setIdeProjectId]=useState('');
   const [ideRuntime,setIdeRuntime]=useState<'node'|'python'>('node');
@@ -113,6 +115,20 @@ function Dashboard() {
     finally{setProjectBusy(false);}
   };
   const filtered = useMemo(() => studios.filter(s => s.name.toLowerCase().includes(search.toLowerCase())), [search]);
+  const visibleCloudTasks = useMemo(() => cloudTasks.filter(task => {
+    if (taskFilter === 'active') return ['queued','running','paused','interrupted','recovering'].includes(task.status);
+    if (taskFilter === 'failed') return ['failed','queue_error','blocked'].includes(task.status);
+    if (taskFilter === 'completed') return task.status === 'completed';
+    return true;
+  }), [cloudTasks, taskFilter]);
+  const selectedCloudTask = cloudTasks.find(task => task.id === selectedTaskId);
+  const activeTaskCount = cloudTasks.filter(task => ['queued','running','paused','interrupted','recovering'].includes(task.status)).length;
+  const failedTaskCount = cloudTasks.filter(task => ['failed','queue_error','blocked'].includes(task.status)).length;
+  const completedTaskCount = cloudTasks.filter(task => task.status === 'completed').length;
+  useEffect(() => {
+    if (active !== 'Görev Yöneticisi' || !cloudTasks.length) return;
+    if (!selectedTaskId || !cloudTasks.some(task => task.id === selectedTaskId)) setSelectedTaskId(cloudTasks[0].id);
+  }, [active, cloudTasks, selectedTaskId]);
   const queueAI = async () => {
     if(!prompt.trim()||queueBusy)return;
     if(!selectedAIConnectionIds.length){setNotice('Bulut görevi için en az bir AI bağlantısı seç.');return;}
@@ -121,7 +137,7 @@ function Dashboard() {
     if(!projects.length){setNotice('Arka plan görevi için önce bir proje oluşturmalısın.');return;}
     const project=projects.find(item=>item.id===chatProjectId)||projects[0];
     const text=prompt.trim();setQueueBusy(true);
-    try{const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:project.id,kind:'ai',payload:{connectionIds:selectedAIConnectionIds,mode:aiWorkflowMode,messages:[{role:'user',content:text}]}})});const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Görev kuyruğa alınamadı.');setChatProjectId(project.id);setMessages(current=>[...current,{role:'user',content:text}]);setCloudTasks(t=>[{id:d.task.id,projectId:project.id,projectName:project.name,kind:'ai',status:'queued',createdAt:new Date().toISOString()},...t]);setPrompt('');setNotice('AI '+aiWorkflowMode+' görevi bulut kuyruğuna alındı. Seçilen ajan sayısı: '+selectedAIConnectionIds.length+'.');}catch(e){setNotice(e instanceof Error?e.message:'Görev kuyruğa alınamadı.');}finally{setQueueBusy(false);}
+    try{const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:project.id,kind:'ai',payload:{connectionIds:selectedAIConnectionIds,mode:aiWorkflowMode,messages:[{role:'user',content:text}]}})});const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Görev kuyruğa alınamadı.');setChatProjectId(project.id);setSelectedTaskId(d.task.id);setMessages(current=>[...current,{role:'user',content:text}]);setCloudTasks(t=>[{id:d.task.id,projectId:project.id,projectName:project.name,kind:'ai',status:'queued',createdAt:new Date().toISOString()},...t]);setPrompt('');setNotice('AI '+aiWorkflowMode+' görevi bulut kuyruğuna alındı. Seçilen ajan sayısı: '+selectedAIConnectionIds.length+'.');}catch(e){setNotice(e instanceof Error?e.message:'Görev kuyruğa alınamadı.');}finally{setQueueBusy(false);}
   };
   const toggleAISelection=(id:string)=>setSelectedAIConnectionIds(current=>current.includes(id)?current.filter(value=>value!==id):[...current,id].slice(-5));
   const connectGithub=()=>{window.location.assign(API+'/api/github/connect');};
@@ -193,7 +209,7 @@ function Dashboard() {
       const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:ideProjectId,kind:'build',payload:{runtime:ideRuntime,entrypoint:idePath}})});
       const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Çalıştırma görevi oluşturulamadı.');
       const project=projects.find(p=>p.id===ideProjectId);
-      setIdeTaskId(d.task.id);setIdeFiles(files=>files.includes(idePath)?files:[...files,idePath].sort());await refreshIdeVersions();
+      setIdeTaskId(d.task.id);setSelectedTaskId(d.task.id);setIdeFiles(files=>files.includes(idePath)?files:[...files,idePath].sort());await refreshIdeVersions();
       setCloudTasks(tasks=>[{id:d.task.id,projectId:ideProjectId,projectName:project?.name||'Proje',kind:'build',status:'queued',createdAt:new Date().toISOString()},...tasks]);
       setIdeOutput('Görev sunucu kuyruğuna alındı. Worker sonucu bekleniyor…');
     }catch(e){const message=e instanceof Error?e.message:'Çalıştırma başarısız.';setIdeOutput('Hata: '+message);setNotice(message);}finally{setIdeBusy(false);}
@@ -219,7 +235,7 @@ function Dashboard() {
     try{
       const r=await fetch(API+'/api/tasks/'+task.id+'/retry',{method:'POST',credentials:'include'});
       const d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Görev yeniden başlatılamadı.');
-      setCloudTasks(items=>items.map(item=>item.id===task.id?{...item,status:'queued',error:undefined,finishedAt:null}:item));
+      setSelectedTaskId(task.id);setCloudTasks(items=>items.map(item=>item.id===task.id?{...item,status:'queued',error:undefined,finishedAt:null}:item));
       setNotice('Görev yeniden kuyruğa alındı. AI görevlerinde kaydedilmiş checkpoint adımları kullanılacak.');
     }catch(e){setNotice(e instanceof Error?e.message:'Görev yeniden başlatılamadı.');}
   };
@@ -311,7 +327,7 @@ function Dashboard() {
       {studios.map(studio => <button key={studio.name} className={`nav-item ${active === studio.name ? 'selected' : ''}`} onClick={() => setActive(studio.name)}><studio.icon size={17}/>{studio.name}</button>)}
       <div className="nav-caption nav-gap">YÖNETİM</div>
       <button className="nav-item" onClick={addAIConnection}><Bot size={17}/>AI bağlantıları</button>\n      <button className={`nav-item ${active==='GitHub Depoları'?'selected':''}`} onClick={()=>setActive('GitHub Depoları')}><Github size={17}/>GitHub depoları <span className="nav-number">{githubAccounts.length}</span></button>
-      <button className="nav-item" onClick={() => setNotice('Bulut görevleri sağ paneldeki görev listesinden izlenebilir.')}><Workflow size={17}/>Bulut görevleri <span className="nav-number">{cloudTasks.length}</span></button>
+      <button className={`nav-item ${active === 'Görev Yöneticisi' ? 'selected' : ''}`} onClick={() => setActive('Görev Yöneticisi')}><Workflow size={17}/>Görev yöneticisi <span className="nav-number">{cloudTasks.length}</span></button>
       <button className="nav-item" onClick={() => setNotice('Ayarlar servisi sonraki aşamada eklenecek.')}><Settings2 size={17}/>Ayarlar</button>
       <div className="sidebar-bottom">
         <div className="connection"><span className="connection-dot"/><span><b>API bağlı</b><small>{aiConnections.length} AI bağlantısı</small></span></div>
@@ -329,6 +345,52 @@ function Dashboard() {
             <span className="project-hub-icon"><FolderGit2 size={17}/></span><div className="project-hub-meta"><b>{project.name}</b><small>{project.githubOwner&&project.githubRepo?project.githubOwner+'/'+project.githubRepo:project.description||'Açıklama eklenmemiş'}</small><small>Oluşturulma: {new Date(project.createdAt).toLocaleDateString('tr-TR')}</small></div>
             <div className="project-hub-actions"><button className="secondary-button" onClick={()=>{setIdeProjectId(project.id);setActive('IDE Studio');}}>IDE'yi aç</button>{project.githubAccountId&&<button className="secondary-button" disabled={githubBusy} onClick={()=>pushGithubProject(project)}>GitHub'a gönder</button>}<button className="secondary-button project-delete-button" disabled={projectBusy} onClick={()=>deleteProject(project)}><Trash2 size={13}/> Sil</button></div>
           </article>)}</div>}
+        </section>}
+        {active==='Görev Yöneticisi'&&<section className="task-center">
+          <div className="task-center-heading"><div><b><Workflow size={18}/> Kalıcı görev merkezi</b><p>AI, kod çalıştırma ve test görevlerinin sunucu tarafındaki durumunu izle.</p></div><span>{cloudTasks.length} GÖREV</span></div>
+          <div className="task-center-stats">
+            <div className="task-center-stat"><small>ÇALIŞAN / SIRADA</small><b>{activeTaskCount}</b><span>Worker kuyruğundaki işler</span></div>
+            <div className="task-center-stat"><small>TAMAMLANDI</small><b>{completedTaskCount}</b><span>Sonuç üreten görevler</span></div>
+            <div className="task-center-stat"><small>SORUNLU</small><b>{failedTaskCount}</b><span>Hata veya motor bekleyen işler</span></div>
+            <div className="task-center-stat"><small>TOPLAM</small><b>{cloudTasks.length}</b><span>Son 100 görev kaydı</span></div>
+          </div>
+          <div className="task-center-toolbar">
+            <div className="task-filter-set" role="group" aria-label="Görev durumuna göre filtrele">
+              <button className={taskFilter==='all'?'selected':''} onClick={()=>setTaskFilter('all')}>Tümü</button>
+              <button className={taskFilter==='active'?'selected':''} onClick={()=>setTaskFilter('active')}>Devam eden</button>
+              <button className={taskFilter==='failed'?'selected':''} onClick={()=>setTaskFilter('failed')}>Sorunlu</button>
+              <button className={taskFilter==='completed'?'selected':''} onClick={()=>setTaskFilter('completed')}>Tamamlanan</button>
+            </div>
+            <small>Durum ve worker sinyali yaklaşık 5 saniyede bir yenilenir.</small>
+          </div>
+          <div className="task-center-grid">
+            <div className="task-center-list">
+              {visibleCloudTasks.length===0?<div className="task-center-empty"><Workflow size={22}/><b>Bu filtrede görev bulunamadı</b><small>Yeni bir AI görevi veya IDE çalıştırması başlatıldığında burada görünecek.</small></div>:visibleCloudTasks.map(task=><button type="button" key={task.id} className={`task-center-item ${selectedTaskId===task.id?'selected':''}`} onClick={()=>{setSelectedTaskId(task.id);loadTaskLogs(task.id);}}>
+                <span className={`task-center-dot status-${task.status}`}/>
+                <span className="task-center-item-main"><b>{task.projectName}</b><small>{task.kind==='ai'?'AI orkestrasyonu':task.kind==='build'?'Kod çalıştırma':task.kind==='test'?'Test':task.kind} · {new Date(task.createdAt).toLocaleString('tr-TR')}</small></span>
+                <span className={`task-status-badge status-${task.status}`}>{task.status==='queued'?'Sırada':task.status==='running'?'Çalışıyor':task.status==='paused'?'Duraklatıldı':task.status==='interrupted'?'Kesildi':task.status==='recovering'?'Kurtarılıyor':task.status==='completed'?'Tamamlandı':task.status==='failed'?'Başarısız':task.status==='blocked'?'Yürütücü bekliyor':task.status==='queue_error'?'Kuyruk hatası':task.status==='cancelled'?'İptal edildi':task.status}</span>
+                {['queued','running','paused','interrupted','recovering'].includes(task.status)&&<span className="task-center-progress"><span style={{width:Math.max(0,Math.min(100,task.progress??0))+'%'}}/></span>}
+              </button>)}
+            </div>
+            <div className="task-center-detail">
+              {selectedCloudTask?<>
+                <div className="task-center-detail-heading"><div><small>GÖREV AYRINTISI</small><b>{selectedCloudTask.projectName}</b><span>{selectedCloudTask.kind==='ai'?'AI görevi':selectedCloudTask.kind==='build'?'Kod çalıştırma':selectedCloudTask.kind==='test'?'Test görevi':selectedCloudTask.kind}</span></div><span className={`task-status-badge status-${selectedCloudTask.status}`}>{selectedCloudTask.status==='queued'?'Sırada':selectedCloudTask.status==='running'?'Çalışıyor':selectedCloudTask.status==='paused'?'Duraklatıldı':selectedCloudTask.status==='interrupted'?'Kesildi':selectedCloudTask.status==='recovering'?'Kurtarılıyor':selectedCloudTask.status==='completed'?'Tamamlandı':selectedCloudTask.status==='failed'?'Başarısız':selectedCloudTask.status==='blocked'?'Yürütücü bekliyor':selectedCloudTask.status==='queue_error'?'Kuyruk hatası':selectedCloudTask.status==='cancelled'?'İptal edildi':selectedCloudTask.status}</span></div>
+                <div className="task-center-meta">
+                  <div><small>İLERLEME</small><b>%{Math.max(0,Math.min(100,selectedCloudTask.progress??0))}</b></div>
+                  <div><small>DENEME</small><b>{selectedCloudTask.attempts??'—'}</b></div>
+                  <div><small>SON WORKER SİNYALİ</small><b>{selectedCloudTask.heartbeatAt?new Date(selectedCloudTask.heartbeatAt).toLocaleTimeString('tr-TR'):'Henüz yok'}</b></div>
+                  <div><small>BAŞLANGIÇ</small><b>{selectedCloudTask.startedAt?new Date(selectedCloudTask.startedAt).toLocaleString('tr-TR'):'Başlamadı'}</b></div>
+                </div>
+                {selectedCloudTask.error&&<div className="task-center-error"><b>Görev hatası</b><p>{selectedCloudTask.error}</p></div>}
+                <div className="task-center-output"><div><b>ÇALIŞTIRMA SONUCU</b><small>{selectedCloudTask.finishedAt?new Date(selectedCloudTask.finishedAt).toLocaleString('tr-TR'):'Henüz tamamlanmadı'}</small></div><pre>{selectedCloudTask.result?.stdout||selectedCloudTask.result?.stderr?[selectedCloudTask.result?.stdout,selectedCloudTask.result?.stderr].filter(Boolean).join('\n'):selectedCloudTask.result?JSON.stringify(selectedCloudTask.result,null,2):'Henüz çıktı üretilmedi.'}</pre></div>
+                <div className="task-center-logs"><div><b>WORKER LOGLARI</b><button className="secondary-button" onClick={()=>loadTaskLogs(selectedCloudTask.id)}>Logları yenile</button></div><pre>{(taskLogs[selectedCloudTask.id]||[]).map(log=>'['+new Date(log.createdAt).toLocaleTimeString('tr-TR')+'] '+log.level.toUpperCase()+' '+log.message).join('\n')||'Loglar henüz yüklenmedi. Logları yenile.'}</pre></div>
+                <div className="task-center-actions">
+                  {['failed','queue_error'].includes(selectedCloudTask.status)&&<button className="secondary-button" onClick={()=>retryCloudTask(selectedCloudTask)}><RotateCcw size={13}/> Yeniden kuyruğa al</button>}
+                  {['failed','queue_error','blocked'].includes(selectedCloudTask.status)&&<button className="secondary-button" onClick={()=>setActive('Error Center')}><Bug size={13}/> Error Center'da incele</button>}
+                </div>
+              </>:<div className="task-center-empty"><Workflow size={22}/><b>Bir görev seç</b><small>Görev listesinde bir kayda tıklayarak durumunu, çıktısını ve worker loglarını görüntüle.</small></div>}
+            </div>
+          </div>
         </section>}
         {active==='GitHub Depoları'&&<section className="github-hub">
           <div className="github-hub-heading"><div><b><Github size={18}/> GitHub depo bağlantısı</b><p>GitHub ile oturum açmadan ayrı, açık izinli depo erişimi</p></div><button className="primary-button" onClick={connectGithub}><Github size={15}/> GitHub hesabı bağla</button></div>
