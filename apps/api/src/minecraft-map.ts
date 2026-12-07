@@ -219,8 +219,6 @@ export function validateMinecraftMap(files: MinecraftFile[], packRoot: string): 
       } else {
         manifest = candidate;
       }
-        manifest = parsed;
-      }
     } catch {
       errors.push('MINECRAFT_MAP_MANIFEST_INVALID_JSON');
     }
