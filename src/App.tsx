@@ -831,7 +831,57 @@ function Dashboard() {
               </>:<div className="minecraft-empty"><Package size={23}/><b>Henüz datapack yok</b><small>Soldaki formdan bir veri paketi oluştur. Dosyalar proje deposuna sürüm geçmişiyle kaydedilir.</small></div>}
             </div>
           </div>
-          <section className="minecraft-fabric-panel">
+          <section className="minecraft-fabric-panel minecraft-map-panel">
+            <div className="minecraft-panel-title"><div><Layers3 size={16}/><b>Katmanlı Harita / Dünya Planlayıcı</b></div><small>JAVA DATAPACK · OYUN TESTİ</small></div>
+            <div className="minecraft-map-grid">
+              <div className="minecraft-fabric-form">
+                <label>Harita adı<input value={minecraftMapName} onChange={e=>setMinecraftMapName(e.target.value)} maxLength={80}/></label>
+                <label>Namespace<input value={minecraftMapNamespace} onChange={e=>setMinecraftMapNamespace(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g,''))} maxLength={48}/></label>
+                <label>Açıklama<input value={minecraftMapDescription} onChange={e=>setMinecraftMapDescription(e.target.value)} maxLength={256}/></label>
+                <label>Blok paleti (JSON)<textarea className="minecraft-map-textarea minecraft-map-palette" value={minecraftMapPalette} onChange={e=>setMinecraftMapPalette(e.target.value)} spellCheck={false}/><small>S=stone, G=grass_block, W=oak_planks. Yalnızca minecraft: blok kimlikleri.</small></label>
+                <label>Harita katmanları<textarea className="minecraft-map-textarea" value={minecraftMapLayers} onChange={e=>setMinecraftMapLayers(e.target.value)} spellCheck={false}/><small>Satır genişlikleri eşit olmalı. Boş satır yeni yükseklik katmanı açar. . boş hücredir; blokları değiştirmez. İlk katman zemin, diğerleri yukarı doğru eklenir.</small></label>
+                <div className="minecraft-fabric-actions">
+                  <button className="secondary-button" disabled={minecraftBusy||!minecraftProjectId} onClick={createMinecraftMapProject}><Plus size={13}/> Harita planı üret</button>
+                  <button className="primary-button" disabled={minecraftBusy||!minecraftMapRoot} onClick={validateMinecraftMapProject}><FileCheck size={13}/> Planı doğrula</button>
+                  <button className="secondary-button" disabled={minecraftBusy||!minecraftMapRoot} onClick={downloadMinecraftMapZip}><Download size={13}/> ZIP indir</button>
+                </div>
+              </div>
+              <div className="minecraft-fabric-files">
+                {minecraftMapRoot?<><div className="minecraft-pack-root"><small>AKTİF HARİTA DATAPACK</small><b>{minecraftMapRoot}</b></div>
+                  {minecraftMapManifest&&<div className="minecraft-map-stats">
+                    <span><b>{minecraftMapManifest.width}×{minecraftMapManifest.depth}</b><small>GENİŞLİK × DERİNLİK</small></span>
+                    <span><b>{minecraftMapManifest.layerCount}</b><small>YÜKSEKLİK KATMANI</small></span>
+                    <span><b>{minecraftMapManifest.buildCommands}</b><small>YERLEŞTİRME KOMUTU</small></span>
+                    <span><b>{minecraftMapManifest.probe.block}</b><small>OYUN İÇİ TEST BLOĞU</small></span>
+                  </div>}
+                  <div className="minecraft-file-list">{minecraftMapFiles.map(path=><div className="minecraft-file-row" key={path}><span>{path.slice((minecraftMapRoot+'/').length)}</span><button className="secondary-button" onClick={()=>openMinecraftFile(path)}>IDE'de aç</button></div>)}</div>
+                </>:<div className="minecraft-empty"><Layers3 size={23}/><b>Henüz katmanlı harita yok</b><small>Blok paletini ve 2D katmanları tanımla. Paiy bunları gerçek Minecraft Java datapack haritasına dönüştürür.</small></div>}
+              </div>
+            </div>
+            {minecraftMapTaskId&&(()=>{const task=cloudTasks.find(item=>item.id===minecraftMapTaskId);return task?<div className="minecraft-fabric-result">
+              <div><b>Harita statik doğrulama</b><span className={'minecraft-task-state '+task.status}>{task.status==='queued'?'Sırada':task.status==='running'?'Çalışıyor':task.status==='completed'?'Geçerli':'Hatalı'}</span></div>
+              {task.result&&<p>{task.result.valid===true?'Katmanlar, palet ve komut sınırları geçerli.':'Harita planını düzeltmen gerekiyor.'} Denetlenen dosya: {String(task.result.checkedFiles??'—')}</p>}
+              {Array.isArray(task.result?.errors)&&task.result.errors.length>0&&<pre>{(task.result.errors as string[]).join('\n')}</pre>}
+              <button className="secondary-button" onClick={()=>{setSelectedTaskId(task.id);setActive('Görev Yöneticisi');}}>Görev yöneticisinde aç</button>
+            </div>:null;})()}
+            <label className="minecraft-eula-consent"><input type="checkbox" checked={minecraftEulaAccepted} onChange={e=>setMinecraftEulaAccepted(e.target.checked)}/><span>Gerçek sunucu testi için Minecraft EULA koşullarını okudum ve kabul ediyorum. <a href="https://www.minecraft.net/eula" target="_blank" rel="noreferrer">Resmî Minecraft EULA</a></span></label>
+            <div className="minecraft-fabric-actions"><button className="primary-button" disabled={minecraftBusy||!minecraftProjectId||!minecraftMapRoot||!minecraftEulaAccepted||!!cloudTasks.find(task=>task.id===minecraftMapTestTaskId&&['queued','running'].includes(task.status))} onClick={testMinecraftMapInGame}><ShieldCheck size={13}/> Gerçek Minecraft dünyasında test et</button></div>
+            {minecraftMapTestTaskId&&(()=>{const task=cloudTasks.find(item=>item.id===minecraftMapTestTaskId);return task?<div className="minecraft-fabric-result minecraft-server-test-result">
+              <div><b>Gerçek dünya yerleştirme testi</b><span className={'minecraft-task-state '+task.status}>{task.status==='queued'?'Sırada':task.status==='running'?'Dünya / istemci çalışıyor':task.status==='completed'?'Başarılı':'Başarısız'}</span></div>
+              {task.error&&<p>{task.error}</p>}
+              {task.result?.test&&<div className="minecraft-test-checks">{([
+                ['Sunucu başladı',task.result.test.serverStarted],
+                ['Test istemcisi bağlandı',task.result.test.clientConnected],
+                ['Dünyaya spawn oldu',task.result.test.clientSpawned],
+                ['Harita bloğu yerleştirildi ve okundu',task.result.test.mapBlockVerified],
+              ] as [string,boolean|undefined][]).map(([label,passed])=><span className={passed?'passed':'failed'} key={label}>{passed?'✓':'✕'} {label}</span>)}</div>}
+              {task.result?.test?.mapBlockName&&<p>Okunan blok: <code>{task.result.test.mapBlockName}</code> · Beklenen: <code>{task.result.test.mapExpectedBlock}</code></p>}
+              {task.result?.reportArtifact&&<div className="minecraft-artifact-row"><div><b>{task.result.reportArtifact.fileName}</b><small>{(task.result.reportArtifact.sizeBytes/1024).toFixed(1)} KB · Sunucu ve istemci logları</small></div><a className="primary-button" href={API+'/api/tasks/'+task.id+'/artifacts/'+task.result.reportArtifact.id} download={task.result.reportArtifact.fileName}><Download size={13}/> Test raporunu indir</a></div>}
+              <button className="secondary-button" onClick={()=>{setSelectedTaskId(task.id);setActive('Görev Yöneticisi');}}>Görev yöneticisinde aç</button>
+            </div>:null;})()}
+            <small className="minecraft-hint">Test sunucusu geçicidir ve EULA onayıyla açılır. Sunucu ve istemci izole özel ağda çalışır; grafik görüntü akışı bu aşamada yoktur.</small>
+          </section>
+<section className="minecraft-fabric-panel">
             <div className="minecraft-panel-title"><div><Package size={16}/><b>Fabric mod geliştirme</b></div><small>MINECRAFT 26.3 · JAVA 25</small></div>
             <div className="minecraft-fabric-grid">
               <div className="minecraft-fabric-form">
