@@ -4,6 +4,8 @@ import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {PoolCl
 import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,executeAIWorkflow,type AIMessage} from './ai.js';import {createProjectBackup,diffSnapshot} from './backups.js';import {attachTerminalServer} from './terminal.js';import {parseAIProposal,parseAIProposalCandidates,type AIProposalAgentCandidate} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';import {normalizeCodeEntrypoint} from './runtime-validation.js';
 import {createMinecraftDatapack,buildMinecraftDatapackZip,validateMinecraftDatapack} from './minecraft-datapack.js';
 import {createMinecraftMap,validateMinecraftMap} from './minecraft-map.js';
+import {createUnitySceneProject,validateUnitySceneFiles} from './unity-scene.js';
+import {createTar} from './sandbox-archive.js';
 import {createFabricModProject,FABRIC_PROFILE} from './minecraft-fabric.js';
 import {createMinecraftResourcePack,validateMinecraftResourcePack,buildMinecraftResourcePackZip} from './minecraft-resource-pack.js';
 import {executeMinecraftServerTest} from './minecraft-test-executor.js';
@@ -273,6 +275,22 @@ app.post('/api/projects/:id/error-proposals/:proposalId/approve',async(req,res,n
   next(e);
  }finally{client.release();}
 });
+const unityVectorInputSchema=z.object({
+ x:z.number().finite(),y:z.number().finite(),z:z.number().finite(),
+});
+const unitySceneInputSchema=z.object({
+ slug:z.string().trim().regex(/^[a-z0-9_-]{1,48}$/),
+ sceneName:z.string().trim().min(1).max(64),
+ objects:z.array(z.object({
+  id:z.string().regex(/^[a-zA-Z0-9_-]{1,48}$/),
+  name:z.string().trim().min(1).max(64),
+  primitive:z.enum(['Cube','Sphere','Capsule','Cylinder','Plane','Light','Camera']),
+  position:unityVectorInputSchema,
+  rotation:unityVectorInputSchema,
+  scale:z.object({x:z.number().finite().min(0.01).max(100),y:z.number().finite().min(0.01).max(100),z:z.number().finite().min(0.01).max(100)}),
+  color:z.string().regex(/^#[0-9a-fA-F]{6}$/),
+ }).strict()).min(1).max(80),
+});
 const minecraftDatapackInputSchema=z.object({
  name:z.string().trim().min(1).max(80),
  namespace:z.string().trim().regex(/^[a-z0-9_.-]{1,64}$/),
@@ -446,6 +464,44 @@ app.get('/api/projects/:id/minecraft/datapack/export',async(req,res,next)=>{
   res.status(200).send(archive);
  }catch(e){next(e);}
 });
+app.post('/api/projects/:id/unity/scene',async(req,res,next)=>{
+ const parsed=unitySceneInputSchema.safeParse(req.body);
+ if(!parsed.success){res.status(400).json({error:'VALIDATION_ERROR',details:parsed.error.flatten()});return;}
+ const root='unity/'+parsed.data.slug;
+ let generated;
+ try{generated=createUnitySceneProject(root,{sceneName:parsed.data.sceneName,objects:parsed.data.objects});}
+ catch(e){res.status(400).json({error:e instanceof Error?e.message:'INVALID_UNITY_SCENE'});return;}
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const owned=await client.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2 FOR UPDATE',[req.params.id,res.locals.userId]);
+  if(!owned.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  for(const file of generated.files)await persistVersionedFile(client,req.params.id,res.locals.userId,file.path,file.content);
+  await client.query('COMMIT');
+  res.status(201).json({root:generated.root,files:generated.files.map(file=>file.path),sceneName:generated.document.sceneName,objectCount:generated.document.objects.length,editorVersion:generated.document.editorVersion});
+ }catch(e){
+  await client.query('ROLLBACK').catch(()=>undefined);
+  if(e instanceof Error&&e.message==='PROJECT_FILE_QUOTA_EXCEEDED'){res.status(413).json({error:e.message});return;}
+  next(e);
+ }finally{client.release();}
+});
+app.get('/api/projects/:id/unity/export',async(req,res,next)=>{
+ const root=typeof req.query.root==='string'?req.query.root:'';
+ if(!/^unity\/[a-z0-9_-]{1,48}$/.test(root)||normalizeProjectPath(root)!==root){res.status(400).json({error:'INVALID_UNITY_PROJECT_ROOT'});return;}
+ try{
+  const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
+  if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
+  const q=await pool.query('SELECT path,content FROM project_files WHERE project_id=$1 AND left(path,char_length($2))=$2 ORDER BY path LIMIT 200',[req.params.id,root+'/']);
+  const report=validateUnitySceneFiles(q.rows,root);
+  if(!report.valid){res.status(422).json({error:'UNITY_PROJECT_VALIDATION_FAILED',report});return;}
+  const archive=createTar(q.rows.map((file:{path:string;content:string})=>({path:file.path.slice((root+'/').length),content:file.content})));
+  const filename=root.slice('unity/'.length)+'.tar';
+  res.setHeader('Content-Type','application/x-tar');
+  res.setHeader('Content-Disposition','attachment; filename="'+filename+'"');
+  res.setHeader('Content-Length',String(archive.length));
+  res.status(200).send(archive);
+ }catch(e){next(e);}
+});
 const taskSchema=z.object({projectId:z.string().uuid(),kind:z.enum(['ai','build','test','minecraft','unity','game']),payload:z.record(z.string(),z.unknown()).default({})});
 const conversationMessageSchema=z.object({
  role:z.enum(['user','assistant']),
@@ -505,6 +561,16 @@ app.post('/api/tasks',async(req,res,next)=>{const p=taskSchema.safeParse(req.bod
  if(accessible.rowCount!==ids.length){res.status(404).json({error:'AI_CONNECTION_NOT_FOUND'});return;}
  payload.connectionIds=ids;payload.mode=mode;payload.messages=messages.data;delete payload.connectionId;
 }
+if(kind==='unity'){
+ if(payload.operation!=='validate_scene'){
+  res.status(400).json({error:'INVALID_UNITY_TASK',message:'Unity worker şu anda validate_scene işlemini destekliyor. Unity Editor Play Mode worker henüz bağlı değil.'});return;
+ }
+ const root=typeof payload.root==='string'?normalizeProjectPath(payload.root):null;
+ if(!root||!/^unity\/[a-z0-9_-]{1,48}$/.test(root)){
+  res.status(400).json({error:'INVALID_UNITY_PROJECT_ROOT'});return;
+ }
+ payload.root=root;
+}
 if(kind==='minecraft'){
  const operation=payload.operation;
  if(operation==='validate_map'||operation==='test_map'){
@@ -537,7 +603,7 @@ if(kind==='minecraft'){
   payload.modRoot=modRoot;
  }else{res.status(400).json({error:'INVALID_MINECRAFT_TASK',message:'Desteklenmeyen Minecraft görevi.'});return;}
 }
-if(kind==='build'||kind==='test'){const runtime=payload.runtime;const entrypoint=typeof payload.entrypoint==='string'?payload.entrypoint:(runtime==='python'?'main.py':'main.js');const safeEntrypoint=normalizeCodeEntrypoint(runtime,entrypoint);if(!safeEntrypoint){res.status(400).json({error:'INVALID_CODE_TASK',message:'Node için .js/.cjs/.mjs, Python için .py giriş dosyası seçmelisin.'});return;}payload.entrypoint=safeEntrypoint;}try{const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[projectId,res.locals.userId]);if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}if(kind==='ai'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind='ai' AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=3){res.status(429).json({error:'AI_TASK_CONCURRENCY_LIMIT',message:'Aynı anda en fazla üç arka plan AI görevi çalıştırabilirsin.'});return;}if(quota.rows[0].recent>=60){res.status(429).json({error:'AI_TASK_HOURLY_LIMIT',message:'Saatlik AI görev sınırına ulaşıldı.'});return;}}if(kind==='build'||kind==='test'||kind==='minecraft'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind IN ('build','test','minecraft') AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=2){res.status(429).json({error:'CODE_RUN_CONCURRENCY_LIMIT',message:'Aynı hesapta en fazla iki kod çalıştırma görevi aynı anda bekleyebilir veya çalışabilir.'});return;}if(quota.rows[0].recent>=30){res.status(429).json({error:'CODE_RUN_HOURLY_LIMIT',message:'Saatlik kod çalıştırma sınırına ulaşıldı.'});return;}}const id=randomUUID();const client=await pool.connect();try{await client.query('BEGIN');await client.query('INSERT INTO tasks(id,project_id,kind,status,payload) VALUES($1,$2,$3,$4,$5)',[id,projectId,kind,'queued',JSON.stringify(payload)]);if(kind==='ai'){const firstUser=(payload.messages as Array<{role:string;content:string}>).find(message=>message.role==='user');const firstConnection=Array.isArray(payload.connectionIds)?payload.connectionIds[0]:undefined;if(firstUser)await appendConversationMessage(client,{projectId,taskId:id,role:'user',content:firstUser.content,connectionId:typeof firstConnection==='string'?firstConnection:null});}await client.query('COMMIT');}catch(error){await client.query('ROLLBACK').catch(()=>undefined);throw error;}finally{client.release();}try{await taskQueue.add(kind,{taskId:id,projectId,payload},{jobId:id,attempts:kind==='ai'||(kind==='minecraft'&&payload.operation==='test_fabric_server')?1:3,backoff:{type:'exponential',delay:2000}});}catch(e){await pool.query("UPDATE tasks SET status='queue_error',error='Queue submission failed',updated_at=NOW() WHERE id=$1",[id]);throw e;}res.status(202).json({task:{id,projectId,kind,status:'queued'}});}catch(e){next(e);}});
+if(kind==='build'||kind==='test'){const runtime=payload.runtime;const entrypoint=typeof payload.entrypoint==='string'?payload.entrypoint:(runtime==='python'?'main.py':'main.js');const safeEntrypoint=normalizeCodeEntrypoint(runtime,entrypoint);if(!safeEntrypoint){res.status(400).json({error:'INVALID_CODE_TASK',message:'Node için .js/.cjs/.mjs, Python için .py giriş dosyası seçmelisin.'});return;}payload.entrypoint=safeEntrypoint;}try{const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[projectId,res.locals.userId]);if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}if(kind==='ai'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind='ai' AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=3){res.status(429).json({error:'AI_TASK_CONCURRENCY_LIMIT',message:'Aynı anda en fazla üç arka plan AI görevi çalıştırabilirsin.'});return;}if(quota.rows[0].recent>=60){res.status(429).json({error:'AI_TASK_HOURLY_LIMIT',message:'Saatlik AI görev sınırına ulaşıldı.'});return;}}if(kind==='build'||kind==='test'||kind==='minecraft'||kind==='unity'){const quota=await pool.query("SELECT COUNT(*) FILTER (WHERE t.status IN ('queued','running'))::int AS active,COUNT(*)::int AS recent FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.owner_id=$1 AND t.kind IN ('build','test','minecraft','unity') AND t.created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);if(quota.rows[0].active>=2){res.status(429).json({error:'CODE_RUN_CONCURRENCY_LIMIT',message:'Aynı hesapta en fazla iki kod çalıştırma görevi aynı anda bekleyebilir veya çalışabilir.'});return;}if(quota.rows[0].recent>=30){res.status(429).json({error:'CODE_RUN_HOURLY_LIMIT',message:'Saatlik kod çalıştırma sınırına ulaşıldı.'});return;}}const id=randomUUID();const client=await pool.connect();try{await client.query('BEGIN');await client.query('INSERT INTO tasks(id,project_id,kind,status,payload) VALUES($1,$2,$3,$4,$5)',[id,projectId,kind,'queued',JSON.stringify(payload)]);if(kind==='ai'){const firstUser=(payload.messages as Array<{role:string;content:string}>).find(message=>message.role==='user');const firstConnection=Array.isArray(payload.connectionIds)?payload.connectionIds[0]:undefined;if(firstUser)await appendConversationMessage(client,{projectId,taskId:id,role:'user',content:firstUser.content,connectionId:typeof firstConnection==='string'?firstConnection:null});}await client.query('COMMIT');}catch(error){await client.query('ROLLBACK').catch(()=>undefined);throw error;}finally{client.release();}try{await taskQueue.add(kind,{taskId:id,projectId,payload},{jobId:id,attempts:kind==='ai'||(kind==='minecraft'&&payload.operation==='test_fabric_server')?1:3,backoff:{type:'exponential',delay:2000}});}catch(e){await pool.query("UPDATE tasks SET status='queue_error',error='Queue submission failed',updated_at=NOW() WHERE id=$1",[id]);throw e;}res.status(202).json({task:{id,projectId,kind,status:'queued'}});}catch(e){next(e);}});
 app.post('/api/tasks/:id/retry',async(req,res,next)=>{
  try{
   const bucket=Math.floor(Date.now()/3_600_000);
