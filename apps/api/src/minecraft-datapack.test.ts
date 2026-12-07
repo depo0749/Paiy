@@ -39,6 +39,8 @@ test('reports invalid metadata and unresolved function tag targets', () => {
 
 test('rejects unsafe namespaces, unsupported formats and reversed format ranges', () => {
   assert.throws(() => createMinecraftDatapack({ ...options, namespace: '../escape' }), /INVALID_DATAPACK_NAMESPACE/);
+  assert.throws(() => createMinecraftDatapack({ ...options, namespace: '..' }), /INVALID_DATAPACK_NAMESPACE/);
+  assert.throws(() => createMinecraftDatapack({ ...options, namespace: 'minecraft' }), /INVALID_DATAPACK_NAMESPACE/);
   assert.throws(() => createMinecraftDatapack({ ...options, dataPackFormat: 'x.y' }), /INVALID_DATAPACK_FORMAT/);
   const pack = createMinecraftDatapack(options);
   const badMeta = JSON.stringify({ pack: { description: 'x', min_format: [122, 0], max_format: [121, 0] } });

@@ -46,7 +46,7 @@ export function createMinecraftDatapack(options: MinecraftDatapackOptions): {
   const targetVersion = options.targetVersion.trim();
   const formatText = options.dataPackFormat.trim();
   if (!name || name.length > 80 || /[\r\n\u0000-\u001f]/.test(name)) throw new Error('INVALID_DATAPACK_NAME');
-  if (!namespacePattern.test(namespace)) throw new Error('INVALID_DATAPACK_NAMESPACE');
+  if (!namespacePattern.test(namespace) || namespace === '.' || namespace === '..' || namespace === 'minecraft') throw new Error('INVALID_DATAPACK_NAMESPACE');
   if (!description || description.length > 256 || /[\r\n\u0000-\u001f]/.test(description)) throw new Error('INVALID_DATAPACK_DESCRIPTION');
   if (!/^[A-Za-z0-9._+-]{1,32}$/.test(targetVersion)) throw new Error('INVALID_MINECRAFT_VERSION');
   if (!/^\d+(?:\.\d+)?$/.test(formatText)) throw new Error('INVALID_DATAPACK_FORMAT');
