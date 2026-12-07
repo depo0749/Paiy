@@ -201,10 +201,21 @@ export function validateMinecraftMap(files: MinecraftFile[], packRoot: string): 
       errors.push('MINECRAFT_MAP_MANIFEST_INVALID_JSON');
     }
   }
-  const commandPattern = /^fill ~\d+ ~-?\d+ ~\d+ ~\d+ ~-?\d+ ~\d+ minecraft:[a-z0-9_]+ replace$/;
+  const commandPattern = /^fill ~([0-9]+) ~(-?[0-9]+) ~([0-9]+) ~([0-9]+) ~(-?[0-9]+) ~([0-9]+) minecraft:[a-z0-9_]+ replace$/;
   const validateCommands = (content: string, label: string) => {
     const lines = content.split(/\r?\n/).filter((line) => line.trim() && !line.trim().startsWith('#'));
-    if (!lines.length || lines.length > maxCommands || lines.some((line) => !commandPattern.test(line.trim()))) {
+    const width = manifest?.width ?? maxWidth;
+    const depth = manifest?.depth ?? maxDepth;
+    const layers = manifest?.layerCount ?? maxLayers;
+    const invalid = lines.some((line) => {
+      const match = commandPattern.exec(line.trim());
+      if (!match) return true;
+      const [x1,y1,z1,x2,y2,z2] = match.slice(1).map(Number);
+      return x1 < 2 || x2 < x1 || x2 > width + 1 ||
+        z1 !== z2 || z1 < 2 || z1 > depth + 1 ||
+        y1 !== y2 || y1 < -1 || y1 > layers - 2;
+    });
+    if (!lines.length || lines.length > maxCommands || invalid) {
       errors.push('MINECRAFT_MAP_UNSAFE_' + label.toUpperCase() + '_COMMAND');
     }
   };
