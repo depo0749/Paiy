@@ -78,7 +78,7 @@ export async function executeFabricModBuild(files: SandboxArchiveFile[]): Promis
   let workspaceBytes = 0;
   const seen = new Set<string>();
   for (const file of files) {
-    if (typeof file.path !== 'string' || typeof file.content !== 'string' ||
+    if (typeof file.path !== 'string' || (typeof file.content !== 'string' && !Buffer.isBuffer(file.content)) ||
         !file.path || file.path.startsWith('/') || file.path.includes('..') ||
         seen.has(file.path) || (Buffer.isBuffer(file.content) ? file.content.length : Buffer.byteLength(file.content, 'utf8')) > 200 * 1024) {
       throw new Error('FABRIC_BUILD_INVALID_WORKSPACE_FILE');

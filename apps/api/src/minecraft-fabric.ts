@@ -193,7 +193,7 @@ function makeItemRegistry(metadata: FabricModMetadata): string {
     '    }',
     '}',
     '',
-  ].join('\\n');
+  ].join('\n');
 }
 
 export function createFabricModProject(options: FabricProjectOptions): {
@@ -217,11 +217,11 @@ export function createFabricModProject(options: FabricProjectOptions): {
     { path: modRoot + '/gradle.properties', content: makeGradleProperties(modId) },
     { path: modRoot + '/src/main/resources/fabric.mod.json', content: makeMetadata(metadata) },
     { path: modRoot + '/' + javaPath, content: makeInitializer(metadata) },
-    { path: modRoot + '/src/main/java/' + packageName.replace(/\\./g, '/') + '/PaiyItems.java', content: makeItemRegistry(metadata) },
-    { path: modRoot + '/src/main/resources/assets/' + modId + '/items/paiy_sword.json', content: JSON.stringify({ model: { type: 'minecraft:model', model: modId + ':item/paiy_sword' } }, null, 2) + '\\n' },
-    { path: modRoot + '/src/main/resources/assets/' + modId + '/models/item/paiy_sword.json', content: JSON.stringify({ parent: 'minecraft:item/handheld', textures: { layer0: modId + ':item/paiy_sword' } }, null, 2) + '\\n' },
+    { path: modRoot + '/src/main/java/' + packageName.replace(/\./g, '/') + '/PaiyItems.java', content: makeItemRegistry(metadata) },
+    { path: modRoot + '/src/main/resources/assets/' + modId + '/items/paiy_sword.json', content: JSON.stringify({ model: { type: 'minecraft:model', model: modId + ':item/paiy_sword' } }, null, 2) + '\n' },
+    { path: modRoot + '/src/main/resources/assets/' + modId + '/models/item/paiy_sword.json', content: JSON.stringify({ parent: 'minecraft:item/handheld', textures: { layer0: modId + ':item/paiy_sword' } }, null, 2) + '\n' },
     { path: modRoot + '/src/main/resources/assets/' + modId + '/lang/en_us.json', content: JSON.stringify({ ['item.' + modId + '.paiy_sword']: 'Paiy Adventure Sword' }, null, 2) + '\\n' },
-    { path: modRoot + '/src/main/resources/assets/' + modId + '/textures/item/paiy_sword.png.b64', content: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAfElEQVR42mNgIBHoOsb/13WM/w/jM5GiuWf9nf/7Ni5gIAv0rL/z//Wn//971t/5P6qZ1ppvLTMjXzMDAwNDQ7D0/1vLzMjT7Kuv8J9sQ3z1Ff7PTDD6T5ZL0DWjh8n/WwW4DbJUlcWpmShDbi0z+2+pKkteoFEc6gwMDACDC34KL2BG9gAAAABJRU5ErkJggg==\\n' },
+    { path: modRoot + '/src/main/resources/assets/' + modId + '/textures/item/paiy_sword.png.b64', content: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAfElEQVR42mNgIBHoOsb/13WM/w/jM5GiuWf9nf/7Ni5gIAv0rL/z//Wn//971t/5P6qZ1ppvLTMjXzMDAwNDQ7D0/1vLzMjT7Kuv8J9sQ3z1Ff7PTDD6T5ZL0DWjh8n/WwW4DbJUlcWpmShDbi0z+2+pKkteoFEc6gwMDACDC34KL2BG9gAAAABJRU5ErkJggg==\n' },
     { path: modRoot + '/README.md', content: [
       '# ' + name,
       '',
