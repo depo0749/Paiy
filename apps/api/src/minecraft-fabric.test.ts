@@ -85,6 +85,10 @@ test('rejects invalid ids, mismatched root, invalid JSON and missing source', ()
   assert.ok(validateFabricModProject(badJson, project.modRoot).errors.includes('FABRIC_MOD_METADATA_INVALID_JSON'));
   const noSource = project.files.filter((file) => !file.path.endsWith('/PaiyMod.java'));
   assert.ok(validateFabricModProject(noSource, project.modRoot).errors.includes('FABRIC_MOD_MAIN_SOURCE_MISSING'));
+  const invalidSwordConfig = project.files.map((file) => file.path.endsWith('/paiy/fabric-sword.json')
+    ? { ...file, content: JSON.stringify({ item: 'paiy_sword', swordMaterial: 'MODDED', swordAttackDamage: 3, swordAttackSpeed: -2.4, swordDurability: null }) }
+    : file);
+  assert.ok(validateFabricModProject(invalidSwordConfig, project.modRoot).errors.includes('FABRIC_MOD_SWORD_CONFIG_INVALID'));
 });
 
 test('managed build replaces user Gradle scripts and only includes Java sources/resources', () => {
