@@ -39,3 +39,54 @@ export function parseAIProposal(raw: string, currentFiles: CurrentProjectFile[])
   }
   return { summary: candidate.summary.trim(), changes };
 }
+
+
+export type AIProposalAgentInput = {
+  connectionId: string;
+  ok: boolean;
+  provider?: string;
+  model?: string;
+  message?: { content: string };
+  error?: string;
+};
+
+export type AIProposalAgentCandidate =
+  | { connectionId: string; ok: true; provider?: string; model?: string; proposal: ParsedAIProposal }
+  | { connectionId: string; ok: false; provider?: string; model?: string; error: string };
+
+export function parseAIProposalCandidates(
+  agents: AIProposalAgentInput[],
+  currentFiles: CurrentProjectFile[],
+): AIProposalAgentCandidate[] {
+  return agents.map((agent): AIProposalAgentCandidate => {
+    if (!agent.ok) {
+      return {
+        connectionId: agent.connectionId,
+        ok: false,
+        provider: agent.provider,
+        model: agent.model,
+        error: agent.error || 'AI_AGENT_FAILED',
+      };
+    }
+    try {
+      if (!agent.message || typeof agent.message.content !== 'string') {
+        throw new Error('AI_PROPOSAL_INVALID_RESPONSE');
+      }
+      return {
+        connectionId: agent.connectionId,
+        ok: true,
+        provider: agent.provider,
+        model: agent.model,
+        proposal: parseAIProposal(agent.message.content, currentFiles),
+      };
+    } catch (error) {
+      return {
+        connectionId: agent.connectionId,
+        ok: false,
+        provider: agent.provider,
+        model: agent.model,
+        error: error instanceof Error ? error.message : 'AI_PROPOSAL_INVALID_RESPONSE',
+      };
+    }
+  });
+}
