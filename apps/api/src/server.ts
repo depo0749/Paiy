@@ -1,7 +1,7 @@
 import express,{type NextFunction,type Request,type Response} from 'express';
 import cors from 'cors';import cookieParser from 'cookie-parser';import jwt from 'jsonwebtoken';
 import {randomUUID} from 'node:crypto';import {z} from 'zod';import type {PoolClient} from 'pg';
-import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,type AIMessage} from './ai.js';import {parseAIProposal} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';import {normalizeCodeEntrypoint} from './runtime-validation.js';
+import {config} from './config.js';import {normalizeProjectPath} from './project-files.js';import {checkDatabase,pool} from './db.js';import {connection,taskQueue} from './queue.js';import {authRouter} from './auth.js';import {validateAIWorkflowSelection} from './ai-workflow-policy.js';import {aiRouter} from './ai.js';import {githubRouter} from './github.js';import {executeAI,executeAIWorkflow,type AIMessage} from './ai.js';import {parseAIProposal,parseAIProposalCandidates} from './ai-proposals.js';import {appendConversationMessage} from './conversations.js';import {normalizeCodeEntrypoint} from './runtime-validation.js';
 import {createMinecraftDatapack,buildMinecraftDatapackZip,validateMinecraftDatapack} from './minecraft-datapack.js';
 import {createFabricModProject,FABRIC_PROFILE} from './minecraft-fabric.js';
 import {createMinecraftResourcePack,validateMinecraftResourcePack,buildMinecraftResourcePackZip} from './minecraft-resource-pack.js';
@@ -106,43 +106,95 @@ app.post('/api/projects/:id/files/restore',async(req,res,next)=>{
   next(e);
  }finally{client.release();}
 });
-const aiProposalInput=z.object({taskId:z.string().uuid(),connectionId:z.string().uuid()});
+const aiProposalInput=z.object({
+ taskId:z.string().uuid(),
+ connectionId:z.string().uuid().optional(),
+ connectionIds:z.array(z.string().uuid()).min(1).max(5).optional(),
+}).transform(value=>({
+ ...value,
+ connectionIds:value.connectionIds??(value.connectionId?[value.connectionId]:[]),
+})).refine(value=>value.connectionIds.length>=1&&new Set(value.connectionIds).size===value.connectionIds.length,{message:'Select one to five unique AI connections'});
 app.post('/api/projects/:id/error-proposals',async(req,res,next)=>{
  const parsed=aiProposalInput.safeParse(req.body);if(!parsed.success){res.status(400).json({error:'VALIDATION_ERROR',details:parsed.error.flatten()});return;}
+ const connectionIds=parsed.data.connectionIds;
+ const selectionError=validateAIWorkflowSelection(connectionIds,'parallel');
+ if(selectionError){res.status(400).json({error:selectionError});return;}
  try{
   const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
   if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
-  const quota=await pool.query("SELECT COUNT(*)::int AS count FROM project_change_proposals WHERE created_by=$1 AND created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);
-  if(quota.rows[0].count>=5){res.status(429).json({error:'AI_PROPOSAL_RATE_LIMIT',message:'Saatte en fazla beş AI kod önerisi oluşturabilirsin.'});return;}
   const task=await pool.query("SELECT id,kind,status,error,result FROM tasks WHERE id=$1 AND project_id=$2 AND status='failed' AND kind IN ('build','test')",[parsed.data.taskId,req.params.id]);
   if(!task.rowCount){res.status(404).json({error:'FAILED_CODE_TASK_NOT_FOUND'});return;}
+  const connections=await pool.query('SELECT id,label,provider,model FROM ai_connections WHERE user_id=$1 AND id=ANY($2::uuid[])',[res.locals.userId,connectionIds]);
+  if(connections.rowCount!==connectionIds.length){res.status(404).json({error:'AI_CONNECTION_NOT_FOUND'});return;}
+  const quota=await pool.query("SELECT COUNT(*)::int AS count FROM project_change_proposals WHERE created_by=$1 AND created_at>NOW()-INTERVAL '1 hour'",[res.locals.userId]);
+  if(quota.rows[0].count+connectionIds.length>5){
+   res.status(429).json({error:'AI_PROPOSAL_RATE_LIMIT',message:'Saatte en fazla beş AI kod düzeltme önerisi oluşturabilirsin. Daha az AI seç veya sonraki saat tekrar dene.'});return;
+  }
   const files=await pool.query('SELECT path,content FROM project_files WHERE project_id=$1 AND OCTET_LENGTH(content)<=3500 ORDER BY path LIMIT 5',[req.params.id]);
   if(!files.rowCount){res.status(400).json({error:'PROJECT_HAS_NO_SOURCE_FILES'});return;}
   const contextFiles=files.rows.map((file:{path:string;content:string})=>({path:file.path,content:file.content}));
   const failureOutput=JSON.stringify({error:task.rows[0].error,result:task.rows[0].result}).slice(0,3500);
   const messages:AIMessage[]=[
-   {role:'system',content:'Sen güvenli bir yazılım hata düzeltme ajanısın. Verilen hata çıktısını ve kaynak dosyalarını incele. Yalnızca verilen mevcut dosyalardan en fazla beşini düzelt. Tam dosya içeriğiyle, strict JSON döndür: {"summary":"...","changes":[{"path":"existing/path","content":"full new file content"}]}. Markdown fence veya JSON dışı metin ekleme. Yeni dosya oluşturma, dosya silme, package install/secret/network işlemi önerme. Çalıştırma ve test garantisi verme. Dosyalara kendin yazma; bu sadece kullanıcı onayına sunulacak bir taslaktır.'},
+   {role:'system',content:'Sen güvenli bir yazılım hata düzeltme ajanısın. Verilen hata çıktısını ve kaynak dosyalarını incele. Yalnızca verilen mevcut dosyalardan en fazla beşini düzelt. Tam dosya içeriğiyle, strict JSON döndür: {"summary":"...","changes":[{"path":"existing/path","content":"full new file content"}]}. Markdown fence veya JSON dışı metin ekleme. Yeni dosya oluşturma, dosya silme, package install/secret/network işlemi önerme. Çalıştırma ve test garantisi verme. Dosyalara kendin yazma; bu sadece kullanıcı onayına sunulacak bir taslaktır. Diğer AI bağlantıları da aynı hatayı bağımsız inceliyor; yalnızca kendi doğrulanabilir çözümünü döndür.'},
    {role:'user',content:'Proje hata görevi: '+parsed.data.taskId+'\nHata/çıktı:\n'+failureOutput+'\nKaynak dosyalar:\n'+JSON.stringify(contextFiles)},
   ];
-  const result=await executeAI(parsed.data.connectionId,res.locals.userId,messages);
-  const proposal=parseAIProposal(result.message.content,contextFiles);
-  const id=randomUUID();
-  await pool.query('INSERT INTO project_change_proposals(id,project_id,task_id,connection_id,created_by,status,summary,changes) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,req.params.id,parsed.data.taskId,parsed.data.connectionId,res.locals.userId,'pending',proposal.summary,JSON.stringify(proposal.changes)]);
-  res.status(201).json({proposal:{id,projectId:req.params.id,status:'pending',summary:proposal.summary,changes:proposal.changes,createdAt:new Date().toISOString()},model:result.model,provider:result.provider});
+  const workflow=await executeAIWorkflow(connectionIds,res.locals.userId,messages,'parallel') as {
+   agents:Array<{connectionId:string;ok:boolean;provider?:string;model?:string;message?:{content:string};error?:string}>
+  };
+  const candidates=parseAIProposalCandidates(workflow.agents,contextFiles);
+  const successful=candidates.filter(candidate=>candidate.ok);
+  if(!successful.length){
+   const providerFailure=candidates.find(candidate=>!candidate.ok);
+   throw new Error(providerFailure?.error||'AI_PROPOSAL_NO_VALID_AGENT_OUTPUT');
+  }
+  const connectionById=new Map(connections.rows.map((item:{id:string;label:string;provider:string;model:string})=>[item.id,item]));
+  const client=await pool.connect();
+  const proposals:Array<Record<string,unknown>>=[];
+  try{
+   await client.query('BEGIN');
+   for(const candidate of successful){
+    const id=randomUUID();
+    const connection=connectionById.get(candidate.connectionId);
+    const saved=await client.query(
+     'INSERT INTO project_change_proposals(id,project_id,task_id,connection_id,created_by,status,summary,changes) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING created_at AS "createdAt"',
+     [id,req.params.id,parsed.data.taskId,candidate.connectionId,res.locals.userId,'pending',candidate.proposal.summary,JSON.stringify(candidate.proposal.changes)],
+    );
+    proposals.push({
+     id,projectId:req.params.id,taskId:parsed.data.taskId,status:'pending',
+     summary:candidate.proposal.summary,changes:candidate.proposal.changes,
+     connectionId:candidate.connectionId,connectionLabel:connection?.label??null,
+     provider:candidate.provider??connection?.provider??null,model:candidate.model??connection?.model??null,
+     createdAt:saved.rows[0].createdAt,
+    });
+   }
+   await client.query('COMMIT');
+  }catch(error){
+   await client.query('ROLLBACK').catch(()=>undefined);
+   throw error;
+  }finally{client.release();}
+  const proposalByConnection=new Map(proposals.map(proposal=>[proposal.connectionId,proposal]));
+  const agents=candidates.map(candidate=>{
+   const proposal=proposalByConnection.get(candidate.connectionId);
+   return candidate.ok
+    ?{connectionId:candidate.connectionId,ok:true,provider:candidate.provider,model:candidate.model,proposalId:proposal?.id,changeCount:candidate.proposal.changes.length}
+    :{connectionId:candidate.connectionId,ok:false,error:candidate.error};
+  });
+  res.status(201).json({proposals,proposal:proposals[0],agents});
  }catch(e){
   const message=e instanceof Error?e.message:'AI_PROPOSAL_FAILED';
   if(message==='AI_CONNECTION_NOT_FOUND'){res.status(404).json({error:message});return;}
-  if(message.startsWith('AI_PROPOSAL_')){res.status(422).json({error:message,message:'AI geçerli ve güvenli bir dosya önerisi oluşturamadı. Tekrar deneyebilir veya hatayı kendin inceleyebilirsin.'});return;}
+  if(message.startsWith('AI_PROPOSAL_')){res.status(422).json({error:message,message:'AI bağlantılarından hiçbiri geçerli ve güvenli bir dosya önerisi oluşturamadı. Tekrar deneyebilir veya hatayı kendin inceleyebilirsin.'});return;}
   if(message.startsWith('PROVIDER_ERROR')){res.status(502).json({error:'PROVIDER_ERROR',message});return;}
   if(e instanceof Error&&e.name==='TimeoutError'){res.status(504).json({error:'PROVIDER_TIMEOUT'});return;}
   next(e);
  }
 });
+
 app.get('/api/projects/:id/error-proposals',async(req,res,next)=>{
  try{
   const owned=await pool.query('SELECT id FROM projects WHERE id=$1 AND owner_id=$2',[req.params.id,res.locals.userId]);
   if(!owned.rowCount){res.status(404).json({error:'PROJECT_NOT_FOUND'});return;}
-  const q=await pool.query('SELECT id,task_id AS "taskId",status,summary,changes,created_at AS "createdAt",updated_at AS "updatedAt" FROM project_change_proposals WHERE project_id=$1 ORDER BY created_at DESC LIMIT 50',[req.params.id]);
+  const q=await pool.query('SELECT p.id,p.task_id AS "taskId",p.status,p.summary,p.changes,p.connection_id AS "connectionId",c.label AS "connectionLabel",c.provider,c.model,p.created_at AS "createdAt",p.updated_at AS "updatedAt" FROM project_change_proposals p LEFT JOIN ai_connections c ON c.id=p.connection_id WHERE p.project_id=$1 ORDER BY p.created_at DESC LIMIT 50',[req.params.id]);
   res.json({proposals:q.rows});
  }catch(e){next(e);}
 });
