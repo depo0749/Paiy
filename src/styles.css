@@ -275,3 +275,30 @@
 .minecraft-capability-note>small{display:block;color:#d3b981;font-size:8px;line-height:1.6}
 @media(max-width:900px){.minecraft-columns{grid-template-columns:1fr}.minecraft-project-bar{align-items:stretch;flex-direction:column}.minecraft-project-bar>label,.minecraft-project-bar>div{min-width:0}.minecraft-project-bar .secondary-button{align-self:flex-start}}
 @media(max-width:560px){.minecraft-heading{align-items:flex-start;flex-direction:column}.minecraft-form-row,.minecraft-capability-grid{grid-template-columns:1fr}}
+
+
+/* Fabric mod build workflow */
+.minecraft-fabric-panel{padding:15px;border:1px solid #2a3343;border-radius:10px;background:#111824;display:flex;flex-direction:column;gap:13px}
+.minecraft-fabric-panel>.minecraft-panel-title{margin:0}
+.minecraft-fabric-grid{display:grid;grid-template-columns:minmax(260px,.9fr) minmax(0,1.1fr);gap:15px}
+.minecraft-fabric-form{display:flex;flex-direction:column;gap:9px;min-width:0}
+.minecraft-fabric-form>label{display:flex;flex-direction:column;gap:6px;color:#8e98ac;font-size:9px}
+.minecraft-fabric-form input{height:34px;padding:0 10px;border:1px solid #30384a;border-radius:6px;background:#0c111b;color:#e2e6ef;font:10px 'DM Sans';outline:none;width:100%}
+.minecraft-fabric-form input:focus{border-color:#786ad0}
+.minecraft-fabric-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:3px}
+.minecraft-fabric-actions .secondary-button,.minecraft-fabric-actions .primary-button{margin:0;justify-content:center;flex:1}
+.minecraft-fabric-files{min-width:0}
+.minecraft-fabric-result{padding:12px;border:1px solid #334538;border-radius:8px;background:#141d1a}
+.minecraft-fabric-result>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.minecraft-fabric-result>div:first-child>b{font-size:10px}
+.minecraft-fabric-result>p{font-size:9px;color:#e4a5a8;line-height:1.5}
+.minecraft-artifact-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;padding:10px;border:1px solid #314739;border-radius:7px;background:#0f1714}
+.minecraft-artifact-row>div{min-width:0}
+.minecraft-artifact-row>div>b{display:block;color:#bde8c8;font-size:10px;overflow-wrap:anywhere}
+.minecraft-artifact-row>div>small{display:block;margin-top:4px;color:#829b8a;font-size:8px;overflow-wrap:anywhere}
+.minecraft-artifact-row>a{margin:0;white-space:nowrap;text-decoration:none}
+.minecraft-build-log{margin-top:10px}
+.minecraft-build-log summary{cursor:pointer;color:#b8a9ff;font-size:9px}
+.minecraft-build-log pre{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#0a0e16;border:1px solid #252d3e;border-radius:7px;padding:10px;color:#c1c9d8;font:8px/1.5 'SFMono-Regular',Consolas,monospace}
+@media(max-width:900px){.minecraft-fabric-grid{grid-template-columns:1fr}}
+@media(max-width:560px){.minecraft-artifact-row{align-items:flex-start;flex-direction:column}.minecraft-artifact-row>a{align-self:flex-start}}

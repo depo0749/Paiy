@@ -12,7 +12,7 @@ type AIConnection={id:string;provider:string;label:string;model:string};
 type AIWorkflowMode='single'|'parallel'|'compare'|'team';
 type GithubAccount={id:string;login:string;avatarUrl?:string;scopes:string};
 type GithubRepo={id:number;fullName:string;name:string;private:boolean;defaultBranch:string;htmlUrl:string;permissions?:{push:boolean;admin:boolean}};
-type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;progress?:number;attempts?:number;heartbeatAt?:string|null;startedAt?:string|null;finishedAt?:string|null;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;[key:string]:unknown}};
+type CloudTask={id:string;projectId:string;projectName:string;kind:string;status:string;progress?:number;attempts?:number;heartbeatAt?:string|null;startedAt?:string|null;finishedAt?:string|null;error?:string;createdAt:string;result?:{runtime?:string;exitCode?:number;stdout?:string;stderr?:string;durationMs?:number;artifact?:{id:string;fileName:string;sizeBytes:number;sha256:string};[key:string]:unknown}};
 type ChatMessage={id?:string;role:'user'|'assistant';content:string;createdAt?:string;taskId?:string|null};
 type AIProposal={id:string;projectId:string;taskId?:string;status:'pending'|'approved'|'rejected'|'stale';summary:string;changes:{path:string;before:string;after:string}[];createdAt:string};
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
@@ -73,6 +73,12 @@ function Dashboard() {
   const [minecraftFiles,setMinecraftFiles]=useState<string[]>([]);
   const [minecraftBusy,setMinecraftBusy]=useState(false);
   const [minecraftTaskId,setMinecraftTaskId]=useState('');
+  const [minecraftFabricName,setMinecraftFabricName]=useState('Paiy Macera Modu');
+  const [minecraftFabricModId,setMinecraftFabricModId]=useState('paiy_adventure');
+  const [minecraftFabricDescription,setMinecraftFabricDescription]=useState('Paiy ile oluşturulan Minecraft Java Fabric modu');
+  const [minecraftFabricRoot,setMinecraftFabricRoot]=useState('');
+  const [minecraftFabricFiles,setMinecraftFabricFiles]=useState<string[]>([]);
+  const [minecraftFabricTaskId,setMinecraftFabricTaskId]=useState('');
   const [queueBusy,setQueueBusy]=useState(false);
   const [ideProjectId,setIdeProjectId]=useState('');
   const [ideRuntime,setIdeRuntime]=useState<'node'|'python'>('node');
@@ -109,6 +115,10 @@ function Dashboard() {
         if(!alive)return;
         const all=(d.files||[]) as {path:string;content:string}[];
         const roots=all.filter(file=>file.path.startsWith('datapacks/')&&file.path.endsWith('/pack.mcmeta')).map(file=>file.path.slice(0,-'/pack.mcmeta'.length));
+        const fabricRoots=all.filter(file=>file.path.startsWith('minecraft/fabric/')&&file.path.endsWith('/src/main/resources/fabric.mod.json')).map(file=>file.path.slice(0,-'/src/main/resources/fabric.mod.json'.length));
+        const selectedFabricRoot=minecraftFabricRoot&&fabricRoots.includes(minecraftFabricRoot)?minecraftFabricRoot:(fabricRoots[0]||'');
+        setMinecraftFabricRoot(selectedFabricRoot);
+        setMinecraftFabricFiles(selectedFabricRoot?all.filter(file=>file.path.startsWith(selectedFabricRoot+'/')).map(file=>file.path):[]);
         const selectedRoot=minecraftPackRoot&&roots.includes(minecraftPackRoot)?minecraftPackRoot:(roots[0]||'');
         setMinecraftPackRoot(selectedRoot);
         setMinecraftFiles(selectedRoot?all.filter(file=>file.path.startsWith(selectedRoot+'/')).map(file=>file.path):[]);
@@ -315,6 +325,42 @@ function Dashboard() {
       document.body.appendChild(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(objectUrl);
       setNotice('Minecraft datapack ZIP dosyası hazırlandı.');
     }catch(e){setNotice(e instanceof Error?e.message:'ZIP indirilemedi.');}
+    finally{setMinecraftBusy(false);}
+  };
+  const createMinecraftFabricProject=async()=>{
+    if(minecraftBusy)return;
+    if(!minecraftProjectId){setNotice('Önce Minecraft için bir proje seç.');return;}
+    setMinecraftBusy(true);
+    try{
+      const r=await fetch(API+'/api/projects/'+minecraftProjectId+'/minecraft/fabric',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        name:minecraftFabricName,modId:minecraftFabricModId.toLowerCase(),description:minecraftFabricDescription
+      })});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.message||d.error||'Fabric mod projesi oluşturulamadı.');
+      setMinecraftFabricRoot(d.modRoot);
+      setMinecraftFabricFiles(d.files||[]);
+      setNotice('Fabric 26.3 mod projesi oluşturuldu. Java 25 kaynakları ve Gradle yapılandırması proje dosyalarına kaydedildi.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Fabric projesi oluşturulamadı.');}
+    finally{setMinecraftBusy(false);}
+  };
+  const buildMinecraftFabricMod=async()=>{
+    if(minecraftBusy)return;
+    if(!minecraftProjectId||!minecraftFabricRoot){setNotice('Önce bir Fabric mod projesi oluştur.');return;}
+    const activeBuild=cloudTasks.find(task=>task.id===minecraftFabricTaskId&&['queued','running'].includes(task.status));
+    if(activeBuild){setNotice('Bu Fabric projesinin derlemesi zaten devam ediyor.');return;}
+    setMinecraftBusy(true);
+    try{
+      const r=await fetch(API+'/api/tasks',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        projectId:minecraftProjectId,kind:'minecraft',payload:{operation:'build_fabric',modRoot:minecraftFabricRoot}
+      })});
+      const d=await r.json();
+      if(!r.ok)throw new Error(d.message||d.error||'Fabric derleme görevi başlatılamadı.');
+      const project=projects.find(item=>item.id===minecraftProjectId);
+      setMinecraftFabricTaskId(d.task.id);
+      setSelectedTaskId(d.task.id);
+      setCloudTasks(tasks=>[{id:d.task.id,projectId:minecraftProjectId,projectName:project?.name||'Proje',kind:'minecraft',status:'queued',createdAt:new Date().toISOString()},...tasks]);
+      setNotice('Fabric Gradle build bulut worker kuyruğuna alındı. Tarayıcıyı kapatsan da sunucuda devam eder.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Fabric derlemesi başlatılamadı.');}
     finally{setMinecraftBusy(false);}
   };
   const openMinecraftFile=async(path:string)=>{
@@ -526,12 +572,12 @@ function Dashboard() {
         </section>}
         {active==='Minecraft Studio'&&<section className="minecraft-workspace">
           <div className="minecraft-heading">
-            <div><b><Layers3 size={18}/> Minecraft Studio</b><p>Minecraft Java veri paketi oluştur, dosyalarını düzenle, doğrula ve ZIP olarak dışa aktar.</p></div>
+            <div><b><Layers3 size={18}/> Minecraft Studio</b><p>Datapack ve Fabric mod projeleri oluştur, düzenle ve sunucu worker'ında derle.</p></div>
             <span className="minecraft-status"><span/> DATAPACK WORKBENCH</span>
           </div>
           <div className="minecraft-project-bar">
             <label>Proje
-              <select value={minecraftProjectId} onChange={e=>{setMinecraftProjectId(e.target.value);setMinecraftPackRoot('');setMinecraftFiles([]);setMinecraftTaskId('');}}>
+              <select value={minecraftProjectId} onChange={e=>{setMinecraftProjectId(e.target.value);setMinecraftPackRoot('');setMinecraftFiles([]);setMinecraftTaskId('');setMinecraftFabricRoot('');setMinecraftFabricFiles([]);setMinecraftFabricTaskId('');}}>
                 <option value="">Proje seç</option>{projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}
               </select>
             </label>
@@ -562,6 +608,34 @@ function Dashboard() {
               </>:<div className="minecraft-empty"><Package size={23}/><b>Henüz datapack yok</b><small>Soldaki formdan bir veri paketi oluştur. Dosyalar proje deposuna sürüm geçmişiyle kaydedilir.</small></div>}
             </div>
           </div>
+          <section className="minecraft-fabric-panel">
+            <div className="minecraft-panel-title"><div><Package size={16}/><b>Fabric mod geliştirme</b></div><small>MINECRAFT 26.3 · JAVA 25</small></div>
+            <div className="minecraft-fabric-grid">
+              <div className="minecraft-fabric-form">
+                <label>Mod adı<input value={minecraftFabricName} onChange={e=>setMinecraftFabricName(e.target.value)} maxLength={80} placeholder="Paiy Macera Modu"/></label>
+                <label>Mod ID<input value={minecraftFabricModId} onChange={e=>setMinecraftFabricModId(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g,''))} maxLength={64} placeholder="paiy_adventure"/></label>
+                <label>Açıklama<input value={minecraftFabricDescription} onChange={e=>setMinecraftFabricDescription(e.target.value)} maxLength={256}/></label>
+                <div className="minecraft-fabric-actions">
+                  <button className="secondary-button" disabled={minecraftBusy||!minecraftProjectId} onClick={createMinecraftFabricProject}><Plus size={13}/> Fabric projesi oluştur</button>
+                  <button className="primary-button" disabled={minecraftBusy||!minecraftProjectId||!minecraftFabricRoot||!!cloudTasks.find(task=>task.id===minecraftFabricTaskId&&['queued','running'].includes(task.status))} onClick={buildMinecraftFabricMod}><Terminal size={13}/>{cloudTasks.find(task=>task.id===minecraftFabricTaskId&&['queued','running'].includes(task.status))?'Derleniyor…':'Gradle ile JAR oluştur'}</button>
+                </div>
+                <small className="minecraft-hint">Sunucu build'i sabit Fabric/Loom yapılandırması kullanır; proje build.gradle, buildSrc ve annotation processor kodlarını çalıştırmaz.</small>
+              </div>
+              <div className="minecraft-fabric-files">
+                {minecraftFabricRoot?<><div className="minecraft-pack-root"><small>AKTİF FABRIC MOD</small><b>{minecraftFabricRoot}</b></div>
+                  <div className="minecraft-file-list">{minecraftFabricFiles.map(path=><div className="minecraft-file-row" key={path}><span>{path.slice((minecraftFabricRoot+'/').length)}</span><button className="secondary-button" onClick={()=>openMinecraftFile(path)}>IDE'de aç</button></div>)}</div>
+                  <small className="minecraft-hint">Loader 0.20.1 · Loom 1.19-SNAPSHOT · Fabric API 0.169.0+26.3</small>
+                </>:<div className="minecraft-empty"><Package size={23}/><b>Henüz Fabric mod projesi yok</b><small>Bir mod adı ve ID belirle. Paiy başlangıç Java sınıfını, fabric.mod.json ve Gradle yapılandırmasını oluşturacak.</small></div>}
+              </div>
+            </div>
+            {minecraftFabricTaskId&&(()=>{const task=cloudTasks.find(item=>item.id===minecraftFabricTaskId);return task?<div className="minecraft-fabric-result">
+              <div><b>Son Fabric derlemesi</b><span className={'minecraft-task-state '+task.status}>{task.status==='queued'?'Sırada':task.status==='running'?'Gradle çalışıyor':task.status==='completed'?'JAR hazır':task.status==='failed'?'Derleme hatası':task.status}</span></div>
+              {task.error&&<p>{task.error}</p>}
+              {task.result?.artifact&&<div className="minecraft-artifact-row"><div><b>{task.result.artifact.fileName}</b><small>{(task.result.artifact.sizeBytes/1024/1024).toFixed(2)} MB · SHA-256 {task.result.artifact.sha256.slice(0,16)}…</small></div><a className="primary-button" href={API+'/api/tasks/'+task.id+'/artifacts/'+task.result.artifact.id} download={task.result.artifact.fileName}><Download size={13}/> JAR indir</a></div>}
+              {typeof task.result?.stdout==='string'&&<details className="minecraft-build-log"><summary>Gradle çıktısını görüntüle</summary><pre>{task.result.stdout}</pre></details>}
+              <button className="secondary-button" onClick={()=>{setSelectedTaskId(task.id);setActive('Görev Yöneticisi');}}>Görev yöneticisinde aç</button>
+            </div>:null;})()}
+          </section>
           {minecraftTaskId&&(()=>{const task=cloudTasks.find(item=>item.id===minecraftTaskId);return task?<div className="minecraft-validation-card"><div><b>Son doğrulama görevi</b><span className={'minecraft-task-state '+task.status}>{task.status==='queued'?'Sırada':task.status==='running'?'Çalışıyor':task.status==='completed'?'Başarılı':task.status==='failed'?'Hatalı':task.status}</span></div>{task.result&&<><p>{task.result.valid===true?'Datapack yapısı geçerli.':'Doğrulama tamamlandı; sonuçları incele.'} Denetlenen dosya: {String(task.result.checkedFiles??'—')}</p>{Array.isArray(task.result.errors)&&task.result.errors.length>0&&<pre>{(task.result.errors as string[]).join('\n')}</pre>}{Array.isArray(task.result.warnings)&&task.result.warnings.length>0&&<small>Uyarılar: {(task.result.warnings as string[]).join(' · ')}</small>}</>}<button className="secondary-button" onClick={()=>{setSelectedTaskId(task.id);setActive('Görev Yöneticisi');}}>Görev loglarını aç</button></div>:null;})()}
           <div className="minecraft-capability-note">
             <div><ShieldCheck size={17}/><b>Şu an çalışan kapsam</b></div>
