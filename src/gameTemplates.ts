@@ -131,7 +131,7 @@ document.querySelectorAll('[data-key]').forEach(button => {
 function wallAt(x, y) {
   const col = Math.floor(x / TILE);
   const row = Math.floor(y / TILE);
-  return !level[row] || level[row][col] === '#';
+  return row < 0 || row >= level.length || col < 0 || col >= level[row].length || level[row][col] === '#';
 }
 function collides(x, y) {
   const r = player.r - 2;
