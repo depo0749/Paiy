@@ -123,6 +123,39 @@ jobs:
           fi
           jq -e --arg id "$TASK" '.tasks[] | select(.id==$id and .status=="completed" and .result.exitCode==0 and (.result.stdout | contains("paiy-python-ok")))' /tmp/paiy-task-list.json >/dev/null
           echo "SMOKE: Python sandbox execution passed"
+          node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-datapack.json",JSON.stringify({name:"Paiy CI Pack",namespace:"paiy_ci",description:"Automated datapack integration test",targetVersion:"26.3",dataPackFormat:"121.0"}));'
+          PACK_STATUS=$(curl -sS -o /tmp/paiy-datapack-response.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-datapack.json "http://localhost:4000/api/projects/$PROJECT/minecraft/datapack")
+          if [ "$PACK_STATUS" != 201 ]; then echo "Datapack creation failed ($PACK_STATUS): $(cat /tmp/paiy-datapack-response.json)"; exit 1; fi
+          PACK_ROOT=$(jq -r '.packRoot' /tmp/paiy-datapack-response.json)
+          if [ "$PACK_ROOT" != "datapacks/paiy_ci_datapack" ]; then echo "Unexpected datapack root: $PACK_ROOT"; exit 1; fi
+          echo "SMOKE: Minecraft datapack scaffold saved"
+          PROJECT="$PROJECT" PACK_ROOT="$PACK_ROOT" node -e 'const fs=require("node:fs");fs.writeFileSync("/tmp/paiy-minecraft-task.json",JSON.stringify({projectId:process.env.PROJECT,kind:"minecraft",payload:{operation:"validate_datapack",packRoot:process.env.PACK_ROOT}}));'
+          MINECRAFT_TASK_STATUS=$(curl -sS -o /tmp/paiy-minecraft-task.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt -H 'Content-Type: application/json' --data-binary @/tmp/paiy-minecraft-task.json http://localhost:4000/api/tasks)
+          if [ "$MINECRAFT_TASK_STATUS" != 202 ]; then echo "Minecraft validation enqueue failed ($MINECRAFT_TASK_STATUS): $(cat /tmp/paiy-minecraft-task.json)"; exit 1; fi
+          TASK=$(jq -r '.task.id' /tmp/paiy-minecraft-task.json)
+          echo "SMOKE: Minecraft validation task queued $TASK"
+          STATUS=queued
+          for attempt in $(seq 1 60); do
+            LIST_STATUS=$(curl -sS -o /tmp/paiy-task-list.json -w '%{http_code}' -b /tmp/paiy-ci-cookies.txt http://localhost:4000/api/tasks)
+            if [ "$LIST_STATUS" != 200 ]; then echo "Minecraft task poll failed ($LIST_STATUS): $(cat /tmp/paiy-task-list.json)"; exit 1; fi
+            STATUS=$(jq -r --arg id "$TASK" '[.tasks[] | select(.id==$id) | .status][0] // "missing"' /tmp/paiy-task-list.json)
+            [ "$STATUS" = "completed" ] && break
+            [ "$STATUS" = "failed" ] && break
+            sleep 2
+          done
+          if [ "$STATUS" != "completed" ]; then
+            curl -sS -b /tmp/paiy-ci-cookies.txt "http://localhost:4000/api/tasks/$TASK" -o /tmp/paiy-minecraft-task-detail.json || true
+            curl -sS -b /tmp/paiy-ci-cookies.txt "http://localhost:4000/api/tasks/$TASK/logs" -o /tmp/paiy-minecraft-task-logs.json || true
+            echo "Minecraft datapack validation did not complete (status=$STATUS). Task: $(cat /tmp/paiy-minecraft-task-detail.json 2>/dev/null || true). Logs: $(cat /tmp/paiy-minecraft-task-logs.json 2>/dev/null || true)"
+            exit 1
+          fi
+          jq -e --arg id "$TASK" '.tasks[] | select(.id==$id and .status=="completed" and .result.valid==true and .result.checkedFiles==7)' /tmp/paiy-task-list.json >/dev/null
+          echo "SMOKE: Minecraft datapack validation passed"
+          curl -fsS -b /tmp/paiy-ci-cookies.txt --get --data-urlencode "packRoot=$PACK_ROOT" "http://localhost:4000/api/projects/$PROJECT/minecraft/datapack/export" -o /tmp/paiy-datapack.zip
+          unzip -t /tmp/paiy-datapack.zip >/tmp/paiy-unzip-test.txt
+          unzip -Z1 /tmp/paiy-datapack.zip | grep -qx 'pack.mcmeta'
+          unzip -Z1 /tmp/paiy-datapack.zip | grep -qx 'data/paiy_ci/function/hello.mcfunction'
+          echo "SMOKE: Minecraft datapack ZIP export passed"
       - name: Build web app
         run: |
           npm install
