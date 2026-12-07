@@ -20,6 +20,8 @@ export const FABRIC_PROFILE = {
   gradleImage: 'gradle:9.9.3-jdk25-noble',
 } as const;
 
+export const PAIY_SWORD_TEXTURE_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAfElEQVR42mNgIBHoOsb/13WM/w/jM5GiuWf9nf/7Ni5gIAv0rL/z//Wn//971t/5P6qZ1ppvLTMjTzMDAwNDQ7D0/1vLzMjT7Kuv8J9sQ3z1Ff7PTDD6T5ZL0DWjh8n/WwW4DbJUlcWpmShDbi0z+2+pKkteoFEc6gwMDACDC34KL2BG9gAAAABJRU5ErkJggg==';
+
 const modIdPattern = /^[a-z][a-z0-9_]{0,63}$/;
 const modRootPattern = /^minecraft\/fabric\/[a-z][a-z0-9_]{0,63}$/;
 const versionPattern = /^[A-Za-z0-9._+-]{1,32}$/;
